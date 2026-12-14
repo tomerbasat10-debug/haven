@@ -40,7 +40,6 @@ class WebEngineTest {
         AerialPlayer.executor = Executor { }
         AerialPlayer.online = { false }
         AerialPlayer.cachedProbe = { _, _ -> false }
-        NowPlaying.resetForTest()
         CrashGuard.reset(ctx)
         MainActivity.resetWebEngineForTest()
     }

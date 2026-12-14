@@ -30,7 +30,7 @@ import android.util.Log
  * The native home (MainActivity with HomeView) keeps a count of its own, beside the one above: an uncaught exception
  * thrown by the native home's own code while it is the active home ([nativeHome], and a frame of HomeView's package or
  * MainActivity in the stack) is also written under "native_crashes". Unsettled starts are not (on a 2 GB TV the
- * memory killer ends the home behind an app all the time), nor is a crash of FireWatch, Doorbell or a server thread.
+ * memory killer ends the home behind an app all the time), nor is a crash of FireWatch or a server thread.
  * Two within WINDOW_MS and the native home steps back ([nativeFailed]): the next starts load the old web home, and
  * the general count is cleared so that start is not stood aside. The step back ends after NATIVE_OFF_MS or at the
  * next boot, whichever comes first, and apply.sh's settings ([reset]) end it at once.

@@ -86,7 +86,7 @@ class FireWatch : AccessibilityService() {
         // window event is never seen, and a Home press then changes nothing (the Google home is
         // already in front). Other Google TVs are left alone: one can start on an HDMI input or
         // live TV, and that must never be covered.
-        if ((android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true) || TclPlaceholderInput.isTcl()) &&
+        if ((android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true) || WakeMask.isTcl()) &&
             SystemClock.elapsedRealtime() < BOOT_WINDOW_MS && !CrashGuard.standingAside(this) && WakeReturn.enabled(this)) {
             Log.i("couchtv.firewatch", "bound just after a restart: putting couch-tv in front")
             runCatching { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(WakeRules.EXTRA_OWN_OPEN, true)) }

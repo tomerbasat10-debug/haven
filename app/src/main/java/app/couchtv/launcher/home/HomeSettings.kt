@@ -161,20 +161,6 @@ data class HomeSettings(
         }.getOrDefault(emptyList())
 
         /**
-         * The names of the people with kids mode set up (config.json people[].kids_mode with a PIN: kids.js modeOf's pin_hash and pin_salt, or apply.sh's pin):
-         * choosing one opens the web kids screen.
-         */
-        fun kidsPeople(c: Context): Set<String> = runCatching {
-            val arr = config(c).optJSONArray("people") ?: return@runCatching emptySet<String>()
-            (0 until arr.length()).mapNotNull {
-                val o = arr.optJSONObject(it) ?: return@mapNotNull null
-                val m = o.optJSONObject("kids_mode") ?: return@mapNotNull null
-                val pin = (nonEmpty(m, "pin_hash") != null && nonEmpty(m, "pin_salt") != null) || m.opt("pin") != null
-                if (pin) nonEmpty(o, "name") else null
-            }.toSet()
-        }.getOrDefault(emptySet())
-
-        /**
          * Sets [key] of the web's settings (tvhome.settings's "s") to [value]: a String, Boolean or List<String>, or null
          * to remove it. Every other key is kept; the record is the web's keepSettings(true) one, so the bridge picks it up.
          */

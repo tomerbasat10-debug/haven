@@ -65,7 +65,6 @@ class WebScreensTest {
         AerialPlayer.executor = Executor { }
         AerialPlayer.online = { false }
         AerialPlayer.cachedProbe = { _, _ -> false }
-        NowPlaying.resetForTest()
         CrashGuard.reset(ctx)
     }
 
@@ -217,7 +216,8 @@ class WebScreensTest {
         val ws = a.webScreens!!
         assertTrue(ws.isOpen)
         val web = findWeb(a.window.decorView)!!
-        assertTrue("the page opens the screen", shadowOf(web).lastLoadedUrl!!.contains("screen=settings"))
+        // the web home's files (www/tv) are no longer in the app (Haven): the WebView is made, but no page loads
+        assertNull(shadowOf(web).lastLoadedUrl)
         // the WebView is over the native home
         val root = home!!.parent as android.view.ViewGroup
         assertTrue(root.indexOfChild(web) > root.indexOfChild(home))
@@ -259,9 +259,7 @@ class WebScreensTest {
         // the hidden switch in the page's store
         ctx.getSharedPreferences("page", Context.MODE_PRIVATE).edit().putString("native.off", "true").commit()
         var c = start()
-        assertNull(c.get().homeView)
-        var url = findWeb(c.get().window.decorView)?.let { shadowOf(it).lastLoadedUrl }
-        assertTrue("the old web home loads: $url", url != null && url.contains("/tv/index.html") && !url.contains("screen="))
+        assertNull(c.get().homeView)   // the old web home; its files (www/tv) are no longer in the app (Haven), so no page loads
         c.pause().stop().destroy()
         ctx.getSharedPreferences("page", Context.MODE_PRIVATE).edit().clear().commit()
 
@@ -284,8 +282,6 @@ class WebScreensTest {
         c = start()
         assertNull(c.get().homeView)
         assertFalse("not stood aside", c.get().isFinishing)
-        url = findWeb(c.get().window.decorView)?.let { shadowOf(it).lastLoadedUrl }
-        assertTrue("the old web home loads: $url", url != null && url.contains("/tv/index.html"))
         c.pause().stop().destroy()
         // and it stays the web home for now; apply.sh's settings end it
         assertTrue(CrashGuard.nativeFailed(ctx))
@@ -331,7 +327,7 @@ class WebScreensTest {
         CrashGuard.nativeHome = true
         repeat(3) { CrashGuard.started(ctx) }
         assertTrue(HomeMode.useNative(ctx))
-        // nor a crash of another part of the app (FireWatch, Doorbell, a server thread) ...
+        // nor a crash of another part of the app (FireWatch, a server thread) ...
         val elsewhere = RuntimeException("x").apply { stackTrace = arrayOf(StackTraceElement("app.couchtv.launcher.FireWatch", "onAccessibilityEvent", "FireWatch.kt", 1)) }
         // ... nor one in the Native bridge a web screen's page calls
         val bridge = RuntimeException("y").apply { stackTrace = arrayOf(StackTraceElement("app.couchtv.launcher.MainActivity\u0024Native", "keep", "MainActivity.kt", 1)) }

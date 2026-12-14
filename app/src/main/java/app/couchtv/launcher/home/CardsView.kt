@@ -1,7 +1,6 @@
 package app.couchtv.launcher.home
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -9,7 +8,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.couchtv.launcher.R
@@ -17,19 +15,16 @@ import java.util.TimeZone
 
 /**
  * The home's cards, drawn over the whole screen without taking its touches: the Shabbat greeting at the top centre
- * (while the Shabbat look is on), and a column at the top right of the Shabbat times card, the Now playing card and
- * the reminder chips, in that order. Nothing to show draws nothing.
+ * (while the Shabbat look is on), and a column at the top right with the Shabbat times card. Nothing to show draws
+ * nothing.
  *
- * OK on Now playing calls [onOpenPlaying] (the caller opens Spotify / the player's app by package); OK on a chip
- * calls [onOpenWeb]("reminders"). The Shabbat card itself is not focusable. Up/Down move between the focusable
- * cards; unhandled keys go to the parent. HomeView calls [sync] about every 15 s so candle lighting and havdalah
- * switch the look on time (a sync inside the same minute with the same data does nothing), and adds [glowView] above
- * BackgroundView and applies the colour [shabbatLook] returns to the date.
+ * The Shabbat card itself is not focusable. Up/Down move between the focusable cards; unhandled keys go to the parent.
+ * HomeView calls [sync] about every 15 s so candle lighting and havdalah switch the look on time (a sync inside the
+ * same minute with the same data does nothing), and adds [glowView] above BackgroundView and applies the colour
+ * [shabbatLook] returns to the date.
  */
 class CardsView(
     c: Context,
-    private val onOpenPlaying: (String) -> Unit,
-    private val onOpenWeb: (String) -> Unit,
     internal val u: Float = homeUnit(c),
 ) : FrameLayout(c) {
     var onKey: (() -> Unit)? = null
@@ -58,7 +53,7 @@ class CardsView(
 
     private var items: List<Item> = emptyList()
     private var data: Data? = null
-    private data class Data(val shabbat: ShabbatTimes?, val look: Boolean, val playing: Playing?, val chips: List<Chip>, val h24: Boolean, val lang: String?, val tz: TimeZone)
+    private data class Data(val shabbat: ShabbatTimes?, val look: Boolean, val h24: Boolean, val lang: String?, val tz: TimeZone)
     private var renderedMinute = Long.MIN_VALUE
     /** How many times the cards were rebuilt (tests: a sync inside the same minute must not rebuild). */
     internal var renders = 0
@@ -66,7 +61,7 @@ class CardsView(
 
     var focusIndex = -1
         private set
-    /** What is showing, in order: "shabbat", "playing", then "chip:<id>" per chip. */
+    /** What is showing, in order: "shabbat" when the Shabbat card shows. */
     val cardKeys: List<String> get() = items.map { it.key }
     /** The Shabbat look is on now (tint and greeting). */
     var lookOn = false
@@ -88,20 +83,18 @@ class CardsView(
 
     /**
      * Shows the cards. [shabbat] is Shabbat.load's answer when HomeSettings.shabbat is on (null hides the card and the
-     * look); [shabbatLook] is HomeSettings.shabbatLook; [playing] is NowPlaying.current(); [chips] is Reminders.chips.
+     * look); [shabbatLook] is HomeSettings.shabbatLook.
      * [h24] and [lang] are the clock and language settings; [now] and [tz] are the time and the home's zone.
      */
     fun bind(
         shabbat: ShabbatTimes?,
         shabbatLook: Boolean,
-        playing: Playing?,
-        chips: List<Chip>,
         h24: Boolean = false,
         lang: String? = null,
         now: Long = System.currentTimeMillis(),
         tz: TimeZone = TimeZone.getDefault(),
     ) {
-        val d = Data(shabbat, shabbatLook, playing, chips, h24, lang, tz)
+        val d = Data(shabbat, shabbatLook, h24, lang, tz)
         if (d == data && now / 60_000L == renderedMinute) return   // nothing changed
         data = d
         render(now)
@@ -143,13 +136,7 @@ class CardsView(
             val sh = d.shabbat
             if (sh != null && Shabbat.showCard(now, sh, d.tz.id)) {
                 val sub = listOfNotNull(txt.getString(R.string.shabbat_havdalah, clock(sh.havdalah, d.h24, d.tz)), sh.parasha?.takeIf { it.isNotEmpty() }).joinToString(" · ")
-                list += card("shabbat", null, txt.getString(R.string.shabbat_candles), clock(sh.candles, d.h24, d.tz), sub, false, tint = true, act = null)
-            }
-            d.playing?.let { p ->
-                list += card("playing", p.art, txt.getString(if (p.playing) R.string.np_title else R.string.np_paused), p.title, p.artist, true) { onOpenPlaying(p.pkg) }
-            }
-            for (ch in d.chips) {
-                list += chip(ch, now, d, "chip:" + ch.id.ifEmpty { ch.at.toString() }) { onOpenWeb("reminders") }
+                list += card("shabbat", txt.getString(R.string.shabbat_candles), clock(sh.candles, d.h24, d.tz), sub, false, tint = true, act = null)
             }
             items = list
             for ((i, it) in list.withIndex()) {
@@ -181,8 +168,8 @@ class CardsView(
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
-    /** The web's .ncard: optional art, a small caps line, a big line and a quiet line. */
-    private fun card(key: String, art: Bitmap?, nap: String, big: String, quiet: String, focusable: Boolean, tint: Boolean = false, act: (() -> Unit)?): Item {
+    /** The web's .ncard: a small caps line, a big line and a quiet line. */
+    private fun card(key: String, nap: String, big: String, quiet: String, focusable: Boolean, tint: Boolean = false, act: (() -> Unit)?): Item {
         val base = if (tint) Color.argb(92, 70, 36, 12) else Color.argb(82, 30, 20, 28)   // Shabbat: the web's candlelit glass
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -192,15 +179,6 @@ class CardsView(
             setPadding(p, p, p, p)
             background = glass(u, 1.875f * u, base)
         }
-        if (art != null) {
-            box.addView(ImageView(context).apply {
-                setImageBitmap(art); scaleType = ImageView.ScaleType.CENTER_CROP
-                clipToOutline = true
-                outlineProvider = object : android.view.ViewOutlineProvider() {
-                    override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, 1f * u)
-                }
-            }, LinearLayout.LayoutParams((5.9375f * u).toInt(), (5.9375f * u).toInt()).apply { marginEnd = (1.25f * u).toInt() })
-        }
         val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         col.addView(label(nap.uppercase(), 1.1875f, 148, false))
         col.addView(label(big, 1.8125f, 255, true).apply { setPadding(0, (0.375f * u).toInt(), 0, 0) })
@@ -208,31 +186,6 @@ class CardsView(
         box.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val ring = GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = 1.875f * u; setStroke((0.1875f * u).toInt().coerceAtLeast(1), Color.WHITE) }
         return Item(key, box, focusable, { on -> box.foreground = if (on) ring else null; box.scaleX = if (on) 1.05f else 1f; box.scaleY = box.scaleX }, act)
-    }
-
-    /** The web's .rem-chip: a dot, the reminder's text, and its short "when" line, with the person who added it. */
-    private fun chip(ch: Chip, now: Long, d: Data, key: String, act: () -> Unit): Item {
-        val due = ch.at <= now
-        val box = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding((1f * u).toInt(), (0.625f * u).toInt(), (1.25f * u).toInt(), (0.625f * u).toInt())
-            background = GradientDrawable().apply {
-                setColor(Color.argb(92, 30, 20, 28)); cornerRadius = 1.5f * u
-                setStroke(maxOf(1, ((if (due) 0.125f else 0.0625f) * u).toInt()), if (due) Color.argb(179, 255, 179, 64) else Color.argb(41, 255, 210, 220))
-            }
-        }
-        box.addView(View(context).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (due) Color.parseColor("#ffb340") else Color.parseColor("#8ec5ff")) }
-        }, LinearLayout.LayoutParams((0.75f * u).toInt(), (0.75f * u).toInt()).apply { marginEnd = (0.875f * u).toInt() })
-        val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(label(ch.text, 1.375f, 255, true))
-        val whenLine = ReminderText.whenText(ch, now, d.h24, d.lang, d.tz) + (ch.who?.let { " · $it" } ?: "")
-        col.addView(label(whenLine, 1.125f, 184, false))
-        box.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val ring = GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = 1.5f * u; setStroke((0.1875f * u).toInt().coerceAtLeast(1), Color.WHITE) }
-        return Item(key, box, true, { on -> box.foreground = if (on) ring else null; box.scaleX = if (on) 1.05f else 1f; box.scaleY = box.scaleX }, act)
     }
 
     // ---------------- focus and keys ----------------
@@ -247,7 +200,7 @@ class CardsView(
         paint()
     }
 
-    /** True when any card can take the focus (a Now playing card or a chip). */
+    /** True when any card can take the focus. */
     val canFocus: Boolean get() = items.any { it.focusable }
 
     private fun step(dir: Int): Boolean {

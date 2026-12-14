@@ -27,7 +27,7 @@ import java.util.concurrent.Executors
  * The native home (spec 5.2): every part built in the earlier tasks, put together over the whole screen.
  *
  * Bottom to top: [background] (aerials or silk, night dim), the Shabbat glow, Top Shelf, the date and the glass clock,
- * the top bar (people, weather, quick buttons), the cards (Shabbat, Now playing, reminder chips), Keep watching, the
+ * the top bar (people, weather, quick buttons), the cards (Shabbat), Keep watching, the
  * Dock, the sleep timer menu; More apps opens over all of it. MainActivity puts a web screen's WebView above this view.
  *
  * Instant-on: the constructor draws only from [HomeCache] (apps, Watch Next, weather, Shabbat, what the TV can do) and
@@ -51,13 +51,11 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         private set
     private var weather: Now? = null
     private var shabbat: ShabbatTimes? = null
-    private var playing: Playing? = null
     private var caps = Caps(inputs = false, screensaver = false)
     private var resumed = false
     private var firstDone = false
     /** A web screen is over the home: the aerial stays stopped under it. */
     private var covered = false
-    private var unlisten: (() -> Unit)? = null
     private var dockKey: Any? = null
     private var topKey: Any? = null
     private var lastMinute = -1L
@@ -80,7 +78,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     private fun alive() = !released && !a.isDestroyed
 
     val background = BackgroundView(a)
-    val cards = CardsView(a, onOpenPlaying = { pkg -> a.launchPackage(pkg) }, onOpenWeb = { s -> a.openWebScreen(s) })
+    val cards = CardsView(a)
     val topShelf = TopShelfView(a)
     val date = TextView(a).apply {
         setTextColor(Color.WHITE)
@@ -122,7 +120,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     /** The key that woke the screensaver: its other half (the key up) is swallowed too, so it does nothing else. */
     private var swallow = -1
     private val idle = Runnable { idleNow() }
-    val topBar = TopBarView(a, onWho = { n -> HomeSettings.setWho(a, n) }, onQuick = { q -> quick(q) }, onOpenWeb = { s -> a.openWebScreen(s) })
+    val topBar = TopBarView(a, onWho = { n -> HomeSettings.setWho(a, n) }, onQuick = { q -> quick(q) })
     val shelf = ShelfRowView(a, onOpen = { id -> a.openWatchNextItem(id) }, onDismiss = { id -> dismiss(id) })
     val dock: DockView = DockView(a, onOpen = { p -> a.launchPackage(p) }, onFocus = { p -> dockFocus(p) }, onMenu = { })
     internal val sleep = SleepMenu(a, u) { m -> a.setNativeSleepTimer(m) }
@@ -196,12 +194,9 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         post { if (!hasFocus()) dock.requestFocus() }
     }
 
-    /** Back in front: the still at once, the video, Now playing, the ticks, and everything read again. */
+    /** Back in front: the still at once, the video, the ticks, and everything read again. */
     fun resume() {
         resumed = true
-        unlisten?.invoke()
-        unlisten = NowPlaying.listen { p -> if (alive()) { playing = p; runCatching { bindCards() } } }
-        playing = NowPlaying.current()
         if (firstDone) {
             if (!covered) background.resume()
             refresh(warm = true)
@@ -211,12 +206,11 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         armIdle()
     }
 
-    /** An app is in front: the video stops and frees its decoder, the ticks and Now playing stop. */
+    /** An app is in front: the video stops and frees its decoder, the ticks stop. */
     fun pause() {
         resumed = false
         main.removeCallbacks(idle)
         leaveSaver(animate = false)
-        unlisten?.invoke(); unlisten = null
         main.removeCallbacks(tick)
         background.pause()
         sleep.hide()
@@ -244,11 +238,6 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         bindAll(System.currentTimeMillis())
         loadRemote()
         loadLocal()
-        // the TV was left on a kids profile: its kids screen, as the web home's kidSync did at start
-        if (first) runCatching {
-            val who = HomeSettings.who(a)
-            if (who != null && who in HomeSettings.kidsPeople(a)) a.openWebScreen("kids")
-        }
     }
 
     /** An app was installed, removed or changed (MainActivity's package receiver already read the list again). */
@@ -257,10 +246,9 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         loadLocal()
     }
 
-    /** The activity is going (onDestroy): Now playing and the ticks stop, and nothing posted is drawn any more. */
+    /** The activity is going (onDestroy): the ticks stop, and nothing posted is drawn any more. */
     fun release() {
         released = true
-        unlisten?.invoke(); unlisten = null
         main.removeCallbacks(tick)
         main.removeCallbacks(idle)
     }
@@ -396,7 +384,6 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         val p = settings.weather
         weather = p?.let { runCatching { Weather.cached(it, cache) }.getOrNull() }
         shabbat = if (settings.shabbat && p != null) runCatching { Shabbat.cached(p, cache) }.getOrNull() else null
-        playing = NowPlaying.current()
         bindAll(System.currentTimeMillis())
     }
 
@@ -422,20 +409,19 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     private fun bindTop() {
         val updateDot = runCatching { JSONObject(Updater.state(a)).optBoolean("available") }.getOrDefault(false)
         val args = listOf(HomeSettings.people(a), HomeSettings.who(a), settings.quick, weather, settings.weather, updateDot,
-            HomeSettings.kidsPeople(a), caps.inputs, caps.screensaver, settings.fahrenheit, settings.language)
+            caps.inputs, caps.screensaver, settings.fahrenheit, settings.language)
         if (args == topKey) return
         topKey = args
         @Suppress("UNCHECKED_CAST")
         topBar.bind(
             people = args[0] as List<String>, who = args[1] as String?, quick = settings.quick, weather = weather, place = settings.weather,
-            updateDot = updateDot, kidsPeople = args[6] as Set<String>, canInputs = caps.inputs, canScreensaver = caps.screensaver,
+            updateDot = updateDot, canInputs = caps.inputs, canScreensaver = caps.screensaver,
             fahrenheit = settings.fahrenheit, lang = settings.language,
         )
     }
 
     private fun bindCards(now: Long = System.currentTimeMillis()) {
-        cards.bind(if (settings.shabbat) shabbat else null, settings.shabbatLook, playing, Reminders.chips(a, now),
-            settings.clock24, settings.language, now, tz)
+        cards.bind(if (settings.shabbat) shabbat else null, settings.shabbatLook, settings.clock24, settings.language, now, tz)
         dateColour()
     }
 

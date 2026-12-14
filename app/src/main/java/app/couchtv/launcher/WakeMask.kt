@@ -22,7 +22,7 @@ internal const val WAKE_SETTLE_MS = 1_500L
 internal const val WAKE_TIMEOUT_MS = 6_000L
 
 internal enum class WakePhase { IDLE, ARMED, AWAKE, FADING }
-internal enum class WakeEvent { SCREEN_OFF, SCREEN_ON, CHECK, DOORBELL, FADE_ENDED }
+internal enum class WakeEvent { SCREEN_OFF, SCREEN_ON, CHECK, FADE_ENDED }
 
 internal fun isOtherWakeApp(pkg: String?, homePackage: String): Boolean =
     pkg != null && pkg != homePackage && pkg != FireWatch.GOOGLE_TV_HOME && pkg != "com.android.systemui"
@@ -39,7 +39,6 @@ internal fun decideWakeMask(
 ): WakePhase = when (event) {
     WakeEvent.SCREEN_OFF -> WakePhase.ARMED
     WakeEvent.SCREEN_ON -> if (phase == WakePhase.ARMED) WakePhase.AWAKE else phase
-    WakeEvent.DOORBELL -> if (phase == WakePhase.AWAKE || phase == WakePhase.FADING) WakePhase.IDLE else phase
     WakeEvent.FADE_ENDED -> if (phase == WakePhase.FADING) WakePhase.IDLE else phase
     WakeEvent.CHECK -> when {
         phase != WakePhase.AWAKE && phase != WakePhase.FADING -> phase
@@ -154,8 +153,6 @@ internal class WakeMask private constructor(
                 token = Any()
                 handler.postDelayed(timeout, WAKE_TIMEOUT_MS)
                 handler.postDelayed(settle, WAKE_SETTLE_MS)
-                // A doorbell card created while the screen was off is already up: don't hide it.
-                if (Doorbell.showing()) { transition(WakeEvent.DOORBELL); return }
                 queueCheck()
             }
             WakePhase.FADING -> view?.animate()?.alpha(0f)?.setDuration(150L)
@@ -206,7 +203,7 @@ internal class WakeMask private constructor(
         private var active: WakeMask? = null
 
         fun start(service: AccessibilityService, handler: Handler): WakeMask? {
-            if (!TclPlaceholderInput.isTcl()) return null
+            if (!isTcl()) return null
             val mask = runCatching {
                 WakeMask(service, handler).also {
                     service.registerReceiver(it.screenChanged, IntentFilter().apply {
@@ -228,11 +225,8 @@ internal class WakeMask private constructor(
             active?.queueCheck()
         }
 
-        fun doorbellShown(isInteractive: () -> Boolean) {
-            val mask = active ?: return
-            if (mask.phase != WakePhase.AWAKE && mask.phase != WakePhase.FADING) return
-            // A pending HA reply can show a card before the SCREEN_OFF broadcast reaches us.
-            if (isInteractive()) mask.transition(WakeEvent.DOORBELL)
-        }
+        /** A TCL TV (maker or brand): the only TVs the wake mask runs on. */
+        fun isTcl(): Boolean = Build.MANUFACTURER.equals("TCL", ignoreCase = true) ||
+            Build.BRAND.equals("TCL", ignoreCase = true)
     }
 }

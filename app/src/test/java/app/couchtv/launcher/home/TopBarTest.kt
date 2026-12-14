@@ -22,12 +22,11 @@ class TopBarTest {
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
     private val who = ArrayList<String>()
     private val quick = ArrayList<Quick>()
-    private val web = ArrayList<String>()
     private val all = listOf(Quick.SLEEP, Quick.INPUTS, Quick.SCREENSAVER, Quick.SCREEN_OFF)
 
     @Before fun fresh() { Posters.resetForTest(); Posters.executor = java.util.concurrent.Executor { } }
 
-    private fun bar(): TopBarView = TopBarView(ctx, { who.add(it) }, { quick.add(it) }, { web.add(it) })
+    private fun bar(): TopBarView = TopBarView(ctx, { who.add(it) }, { quick.add(it) })
 
     private fun lay(v: View) {
         v.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
@@ -59,17 +58,15 @@ class TopBarTest {
         assertTrue(Quick.SCREENSAVER in b.quickButtons)
     }
 
-    @Test fun kidsOpensWebKids() {
+    @Test fun pickingAPersonRemembersThem() {
         val b = bar()
-        b.bind(listOf("Dad", "Sam"), "Dad", listOf(Quick.SLEEP), null, null, false, kidsPeople = setOf("Sam"))
+        b.bind(listOf("Dad", "Sam"), "Dad", listOf(Quick.SLEEP), null, null, false)
         assertEquals(listOf("Dad", "Sam"), b.peopleShown)
-        press(b, KeyEvent.KEYCODE_DPAD_CENTER)           // Dad is first and is the one watching: no kids screen
+        press(b, KeyEvent.KEYCODE_DPAD_CENTER)           // Dad is first and is the one watching
         assertEquals(listOf("Dad"), who)
-        assertTrue(web.isEmpty())
         press(b, KeyEvent.KEYCODE_DPAD_RIGHT)
-        press(b, KeyEvent.KEYCODE_DPAD_CENTER)           // Sam has kids mode
+        press(b, KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(listOf("Dad", "Sam"), who)
-        assertEquals(listOf("kids"), web)
     }
 
     @Test fun quickButtonRunsAndWeatherShows() {

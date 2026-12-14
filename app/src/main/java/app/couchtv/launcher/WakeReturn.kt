@@ -32,8 +32,7 @@ import android.util.Log
  *
  * Also the self check: opening Couch TV by hand 12 s to 5 min after a wake, when the rule wanted to open it and
  * it did not come on, counts one miss and shows the Fix it card (FixItActivity), only while Couch TV is in front.
- * No report is sent anywhere: TvReport.kt only hands the design page the TV's memory and kind, it has no route to
- * our server for a missed start.
+ * No report is sent anywhere.
  */
 object WakeReturn {
     private const val TAG = "couchtv.wake"

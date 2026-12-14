@@ -17,14 +17,13 @@ import app.couchtv.launcher.R
  * The top bar of the native home: who is watching at the top left (none or one person: nothing; two: a pill switch;
  * three or more: a round head icon that opens a list), then the weather, the quick buttons and the "update available"
  * dot at the top right. All on Night glass. Left/Right walk the people and the buttons as one row; OK picks a person
- * ([onWho]; a person with kids mode also opens the web `kids` screen through [onOpenWeb]) or runs a button ([onQuick]).
+ * ([onWho]) or runs a button ([onQuick]).
  * Up/Down are left to the parent. [onKey] fires on every key so the background can noteKey().
  */
 class TopBarView(
     c: Context,
     private val onWho: (String) -> Unit,
     private val onQuick: (Quick) -> Unit,
-    private val onOpenWeb: (String) -> Unit,
     internal val u: Float = homeUnit(c),
 ) : FrameLayout(c) {
     var onKey: (() -> Unit)? = null
@@ -73,7 +72,6 @@ class TopBarView(
 
     private var entries: List<Entry> = emptyList()
     private var names: List<String> = emptyList()
-    private var kids: Set<String> = emptySet()
     private var current: String? = null
     private var listRows: List<Pair<String, (Boolean) -> Unit>> = emptyList()
     private var lang: String? = null
@@ -115,8 +113,7 @@ class TopBarView(
         .apply { marginStart = (4f * u).toInt(); marginEnd = (4f * u).toInt(); topMargin = (2f * u).toInt() }
 
     /**
-     * Shows the bar. [people] and [who] are HomeSettings.people / who; [kidsPeople] are the people with kids mode set
-     * (choosing one opens the web kids screen). [quick] is HomeSettings.quick: only the buttons that can run here show,
+     * Shows the bar. [people] and [who] are HomeSettings.people / who. [quick] is HomeSettings.quick: only the buttons that can run here show,
      * [canInputs] (the TV has an input screen) and [canScreensaver] (MainActivity.canStartScreensaver) gate two of them.
      * [weather] and [place] draw the temperature, its glyph and the town; [updateDot] is the Updater's "available" flag.
      */
@@ -127,32 +124,30 @@ class TopBarView(
         weather: Now?,
         place: Place?,
         updateDot: Boolean,
-        kidsPeople: Set<String> = emptySet(),
         canInputs: Boolean = true,
         canScreensaver: Boolean = false,
         fahrenheit: Boolean = false,
         lang: String? = null,
     ) {
-        last = Args(people, who, quick, weather, place, updateDot, kidsPeople, canInputs, canScreensaver, fahrenheit, lang)
+        last = Args(people, who, quick, weather, place, updateDot, canInputs, canScreensaver, fahrenheit, lang)
         render(last!!)
     }
 
     private class Args(
         val people: List<String>, val who: String?, val quick: List<Quick>, val weather: Now?, val place: Place?, val updateDot: Boolean,
-        val kidsPeople: Set<String>, val canInputs: Boolean, val canScreensaver: Boolean, val fahrenheit: Boolean, val lang: String?,
+        val canInputs: Boolean, val canScreensaver: Boolean, val fahrenheit: Boolean, val lang: String?,
     )
     private var last: Args? = null
 
     private fun render(a: Args) {
         val people = a.people; val who = a.who; val quick = a.quick; val weather = a.weather; val place = a.place
-        val updateDot = a.updateDot; val kidsPeople = a.kidsPeople; val canInputs = a.canInputs
+        val updateDot = a.updateDot; val canInputs = a.canInputs
         val canScreensaver = a.canScreensaver; val fahrenheit = a.fahrenheit; val lang = a.lang
         runCatching {
             this.lang = lang
             val txt = localized(context, lang)
             val keepName = if (pop.visibility == View.VISIBLE) names.getOrNull(listIndex) else null
             names = people.distinct()
-            kids = kidsPeople
             current = who?.takeIf { it in names } ?: names.firstOrNull()
             quickButtons = quick.filter {
                 when (it) {
@@ -348,14 +343,13 @@ class TopBarView(
         paint(false)
     }
 
-    /** Chooses [name]: remembered through [onWho]; a kids-mode person also opens the web kids screen. */
+    /** Chooses [name]: remembered through [onWho]. */
     internal fun pick(name: String) {
         current = name
         runCatching { onWho(name) }
-        if (name in kids) runCatching { onOpenWeb("kids") }
         // redraw the pill / head for the new person, keeping the focus where it is
         val keep = focusIndex
-        last?.let { render(Args(it.people, name, it.quick, it.weather, it.place, it.updateDot, it.kidsPeople, it.canInputs, it.canScreensaver, it.fahrenheit, it.lang)) }
+        last?.let { render(Args(it.people, name, it.quick, it.weather, it.place, it.updateDot, it.canInputs, it.canScreensaver, it.fahrenheit, it.lang)) }
         focusIndex = keep.coerceIn(0, maxOf(0, entries.size - 1))
         paint(false)
     }

@@ -25,12 +25,10 @@ class CardsTest {
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
     private val tz = TimeZone.getTimeZone("Asia/Jerusalem")
     private fun at(d: Int, h: Int, m: Int = 0): Long = Calendar.getInstance(tz).run { clear(); set(2026, Calendar.DECEMBER, d, h, m); timeInMillis }
-    private val opened = ArrayList<String>()
-    private val web = ArrayList<String>()
 
     @Before fun fresh() { Posters.resetForTest(); Posters.executor = java.util.concurrent.Executor { } }
 
-    private fun cards() = CardsView(ctx, { opened.add(it) }, { web.add(it) })
+    private fun cards() = CardsView(ctx)
     private fun press(v: View, code: Int) {
         v.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         v.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
@@ -41,11 +39,10 @@ class CardsTest {
         v.draw(Canvas(Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)))
     }
     private val friday = ShabbatTimes(at(4, 16, 20), at(5, 17, 20), "Parashat Vayishlach")
-    private val chips = listOf(Chip("a", "Call Mom", at(5, 18), false, "Tomer"), Chip("b", "Pay rent", at(6, 9), true))
 
     @Test fun noCardsWhenNothing() {
         val c = cards()
-        c.bind(null, true, null, emptyList(), now = at(4, 12), tz = tz)
+        c.bind(null, true, now = at(4, 12), tz = tz)
         assertTrue(c.cardKeys.isEmpty())
         assertFalse(c.lookOn)
         assertFalse(c.greetingShown)
@@ -53,24 +50,24 @@ class CardsTest {
         lay(c)
     }
 
-    @Test fun shabbatCardBeforeChips() {
+    @Test fun shabbatCardOnly() {
         val c = cards()
-        val p = Playing("Song", "Artist", null, true, "com.spotify.tv.android")
-        c.bind(friday, true, p, chips, now = at(4, 12), tz = tz)
-        assertEquals(listOf("shabbat", "playing", "chip:a", "chip:b"), c.cardKeys)
+        c.bind(friday, true, now = at(4, 12), tz = tz)
+        assertEquals(listOf("shabbat"), c.cardKeys)
+        assertFalse(c.canFocus)   // the Shabbat card takes no focus
         lay(c)
         assertFalse(c.lookOn)   // before candle lighting: the card shows, the look does not
     }
 
     @Test fun shabbatLookBetweenCandlesAndHavdalah() {
         val c = cards()
-        c.bind(friday, true, null, emptyList(), h24 = true, now = at(4, 18), tz = tz)
+        c.bind(friday, true, h24 = true, now = at(4, 18), tz = tz)
         assertTrue(c.lookOn)
         assertTrue(c.greetingShown)
         assertEquals("Shabbat Shalom · Havdalah 17:20", c.greetingText)
-        c.bind(friday, false, null, emptyList(), now = at(4, 18), tz = tz)   // look switched off in settings
+        c.bind(friday, false, now = at(4, 18), tz = tz)   // look switched off in settings
         assertFalse(c.lookOn)
-        c.bind(friday, true, null, emptyList(), now = at(5, 18), tz = tz)    // after havdalah: no card, no look
+        c.bind(friday, true, now = at(5, 18), tz = tz)    // after havdalah: no card, no look
         assertTrue(c.cardKeys.isEmpty())
         assertFalse(c.lookOn)
     }
@@ -78,27 +75,27 @@ class CardsTest {
     @Test fun glowVisibleByDayWhenLookOnHiddenWhenOff() {
         val sat = ShabbatTimes(at(5, 16, 20), at(6, 17, 20), null)     // Saturday 6 Dec 2026, noon is inside
         val c = cards()
-        c.bind(sat, true, null, emptyList(), now = at(6, 12), tz = tz)
+        c.bind(sat, true, now = at(6, 12), tz = tz)
         assertEquals(View.VISIBLE, c.glowView.visibility)
         lay(c.glowView)
         assertEquals(CardsView.SHABBAT_DATE, c.shabbatLook(true))
-        c.bind(sat, false, null, emptyList(), now = at(6, 12), tz = tz)
+        c.bind(sat, false, now = at(6, 12), tz = tz)
         assertEquals(View.GONE, c.glowView.visibility)
         assertEquals(Color.WHITE, c.shabbatLook(false))
-        c.bind(sat, true, null, emptyList(), now = at(6, 18), tz = tz)  // after havdalah
+        c.bind(sat, true, now = at(6, 18), tz = tz)  // after havdalah
         assertEquals(View.GONE, c.glowView.visibility)
     }
 
     @Test fun syncInSameMinuteDoesNotRebuild() {
         val c = cards()
-        c.bind(friday, true, null, chips, now = at(4, 12), tz = tz)
+        c.bind(friday, true, now = at(4, 12), tz = tz)
         val n = c.renders
         c.sync(at(4, 12) + 15_000)
-        c.bind(friday, true, null, chips, now = at(4, 12) + 20_000, tz = tz)   // same data, same minute
+        c.bind(friday, true, now = at(4, 12) + 20_000, tz = tz)   // same data, same minute
         assertEquals(n, c.renders)
         c.sync(at(4, 12, 1))
         assertEquals(n + 1, c.renders)
-        c.bind(friday, true, null, emptyList(), now = at(4, 12, 1), tz = tz)   // data changed
+        c.bind(friday, false, now = at(4, 12, 1), tz = tz)   // data changed
         assertEquals(n + 2, c.renders)
     }
 
@@ -135,27 +132,6 @@ class CardsTest {
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
         assertEquals("2", top.artFor)                 // the first one's picture was dropped, not shown
         assertFalse(Posters.cached(dir.path + "/2.png"))   // Top Shelf art is not kept in the cache
-    }
-
-    @Test fun okOpensPlayingAndReminders() {
-        val c = cards()
-        c.bind(friday, true, Playing("Song", "Artist", null, true, "com.spotify.tv.android"), chips, now = at(4, 12), tz = tz)
-        press(c, KeyEvent.KEYCODE_DPAD_CENTER)       // focus starts on the first focusable card (the Shabbat card is skipped)
-        assertEquals(listOf("com.spotify.tv.android"), opened)
-        press(c, KeyEvent.KEYCODE_DPAD_DOWN)
-        press(c, KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals(listOf("reminders"), web)
-    }
-
-    @Test fun chipWhenTextHebrewAndEnglish() {
-        val now = at(5, 12)
-        assertEquals("Today, 6:00 PM", ReminderText.whenText(Chip("a", "x", at(5, 18)), now, false, "en", tz))
-        assertEquals("Today, 18:00", ReminderText.whenText(Chip("a", "x", at(5, 18)), now, true, "en", tz))
-        assertEquals("Tomorrow", ReminderText.whenText(Chip("a", "x", at(6, 9), true), now, true, "en", tz))
-        assertEquals("היום, 18:00", ReminderText.whenText(Chip("a", "x", at(5, 18)), now, true, "he", tz))
-        assertEquals("מחר", ReminderText.whenText(Chip("a", "x", at(6, 9), true), now, true, "he", tz))
-        assertEquals("Monday, 9:30 AM", ReminderText.whenText(Chip("a", "x", at(7, 9, 30)), now, false, "en", tz))
-        assertEquals("Sat 12 Dec, 9:00 AM", ReminderText.whenText(Chip("a", "x", at(12, 9)), now, false, "en", tz))
     }
 
     @Test fun shelfRowSmokeAt1080p() {

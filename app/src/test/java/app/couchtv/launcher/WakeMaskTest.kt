@@ -13,7 +13,6 @@ class WakeMaskTest {
     @Test fun screenOffArmsAndIgnoresRevealRequests() {
         assertEquals(ARMED, decideWakeMask(IDLE, SCREEN_OFF))
         assertEquals(ARMED, decideWakeMask(ARMED, CHECK, sinceWake = 6_000, ready = true))
-        assertEquals(ARMED, decideWakeMask(ARMED, DOORBELL))
     }
 
     @Test fun drawnHomeRevealsAtSettle() {
@@ -42,11 +41,6 @@ class WakeMaskTest {
         assertEquals(AWAKE, decideWakeMask(AWAKE, CHECK, sinceWake = 5_999, ready = launcher))
         assertEquals(IDLE, decideWakeMask(AWAKE, CHECK, sinceWake = 6_000, ready = launcher))
         assertEquals(IDLE, decideWakeMask(FADING, CHECK, sinceWake = 6_000))
-    }
-
-    @Test fun doorbellRevealsImmediatelyWhenAwake() {
-        assertEquals(IDLE, decideWakeMask(AWAKE, DOORBELL))
-        assertEquals(IDLE, decideWakeMask(FADING, DOORBELL))
     }
 
     @Test fun secondWakeEventDoesNotStartAnotherWakeOrInterruptFade() {

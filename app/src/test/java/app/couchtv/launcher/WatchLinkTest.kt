@@ -2,7 +2,6 @@ package app.couchtv.launcher
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageInfo
 import android.provider.Settings
 import org.junit.Assert.assertEquals
@@ -15,10 +14,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
-/** SetupLink's watch messages (the Helper's watch_back and watch_own_change), the person's own off, and the switch the computer reads. */
+/** Asking for the watch back and marking our own change, the person's own off, and the switch the computer reads. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class WatchLinkTest {
@@ -33,31 +30,15 @@ class WatchLinkTest {
         Settings.Secure.putString(ctx.contentResolver, "enabled_accessibility_services", "")
     }
 
-    private fun answer(i: Intent): String {
-        val got = arrayOfNulls<String>(1); val done = CountDownLatch(1)
-        SetupLink.watchMessage(ctx, i) { got[0] = it; done.countDown() }
-        assertTrue("an answer came", done.await(12, TimeUnit.SECONDS))
-        return got[0]!!
-    }
-
-    // ---- the message itself
-    @Test fun aWatchBackMessageIsAWatchMessageAndAnAccountLinkKeepsPriority() {
-        assertTrue(SetupLink.isWatchMessage(Intent().putExtra("watch_back", true)))
-        assertTrue(SetupLink.isWatchMessage(Intent().putExtra("watch_own_change", true)))
-        assertFalse("false is not a request", SetupLink.isWatchMessage(Intent().putExtra("watch_back", false)))
-        assertFalse("an account link goes the old way", SetupLink.isWatchMessage(Intent().putExtra("watch_back", true).putExtra("account_link", "x")))
-        assertFalse(SetupLink.isWatchMessage(Intent().putExtra("check_inbox", true)))
-    }
-
-    @Test fun watchOwnChangeIsAnsweredAndMarksTheNextUnbindAsOurs() {
+    @Test fun ownChangeMarksTheNextUnbindAsOurs() {
         FireWatch.ownChangeAt = -1_000_000L
-        assertEquals("couchtv-watch own", answer(Intent().putExtra("watch_own_change", true)))
+        FireWatch.ownChange()
         assertTrue("stamped just now", android.os.SystemClock.elapsedRealtime() - FireWatch.ownChangeAt < 5_000)
     }
 
     @Test fun watchBackAnswersDeclinedAndPutsNothingBackForAPersonWhoTurnedItOff() {
         withHome(); FireWatch.markDeclined(ctx)
-        assertEquals("couchtv-watch declined", answer(Intent().putExtra("watch_back", true)))
+        assertEquals("declined", FireWatch.watchBack(ctx))
         assertTrue("nothing written", list().isNullOrEmpty())
     }
 
@@ -65,7 +46,7 @@ class WatchLinkTest {
         withHome()
         FireWatch.connected = false
         // a robolectric process never binds the service: listed yes, bound no, so the answer is off (never "on" before it is bound)
-        assertEquals("couchtv-watch off", answer(Intent().putExtra("watch_back", true)))
+        assertEquals("off", FireWatch.watchBack(ctx))
         assertTrue("listed", list().orEmpty().contains(me))
     }
 
