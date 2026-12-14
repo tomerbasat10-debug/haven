@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">Haven</string>
     <string name="dock_settings">הגדרות</string>
     <string name="dock_more">עוד אפליקציות</string>
     <string name="menu_move">הזזה</string>
@@ -47,7 +48,7 @@
     <string name="set_shabbat_look">מראה שבת</string>
     <string name="set_on">פועל</string>
     <string name="set_off">כבוי</string>
-    <string name="set_wake">לפתוח את Couch TV כשהטלוויזיה נדלקת</string>
+    <string name="set_wake">לפתוח את Haven כשהטלוויזיה נדלקת</string>
     <string name="set_updates">בדיקת עדכונים</string>
     <string name="set_quality">איכות הסרטונים</string>
     <string name="set_quality_1080">1080p</string>

@@ -16,17 +16,17 @@ tasks.named("preBuild") { dependsOn(copyPhonePage) }
 
 android {
     testOptions { unitTests.isIncludeAndroidResources = true }
-    namespace = "app.couchtv.launcher"
+    namespace = "app.haven.tv"
     compileSdk = 34
     defaultConfig {
-        applicationId = "app.couchtv.launcher"
+        applicationId = "app.haven.tv"
         minSdk = 23          // Android 6.0 (older Mi TVs); Fire OS 6 (7.1) sticks install it too
         targetSdk = 34
-        versionCode = 55
-        versionName = "0.13.33.7"
+        versionCode = 1
+        versionName = "0.1.0-dev"
         // Whose GitHub releases Home settings, Updates offers: -PupdateRepo=owner/name for a fork
         // with releases of its own, -PupdateRepo= (empty) for none. Updater.kt checks the format.
-        val updateRepo = (project.findProperty("updateRepo") as String? ?: "tomerbasat10-debug/couch-tv").trim()
+        val updateRepo = (project.findProperty("updateRepo") as String? ?: "tomerbasat10-debug/haven").trim()
         buildConfigField("String", "UPDATE_REPO", "\"" + updateRepo.filter { it.isLetterOrDigit() || it in "/._-" } + "\"")
         // Which releases it takes (ReleaseChannel.kt): "stable" for every build people download (never
         // a pre-release), "beta" only for a test build installed by hand: -PupdateChannel=beta.
@@ -41,9 +41,9 @@ android {
         }
     }
     buildFeatures { buildConfig = true }
-    // Test builds: when COUCHTV_KEYSTORE names a keystore (a debug-style key, alias androiddebugkey,
+    // Test builds: when HAVEN_KEYSTORE names a keystore (a debug-style key, alias androiddebugkey,
     // password android), release builds are signed with it, so one test build can update the last (#4).
-    val fixedKey = System.getenv("COUCHTV_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }
+    val fixedKey = System.getenv("HAVEN_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }
     signingConfigs {
         if (fixedKey != null) create("fixed") {
             storeFile = fixedKey
@@ -71,7 +71,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    // One APK for every TV (couch-tv-home.apk), native libraries compressed, the same as the on-TV app:
+    // One APK for every TV (haven.apk), native libraries compressed, the same as the on-TV app:
     // nothing native here today, so this changes nothing until one comes (scripts/check-release-apks.py).
     packaging { jniLibs { useLegacyPackaging = true } }
     // The phone's Home settings page (phone/setup.html, shim.js), served by PhoneServer.kt as assets/www/ontv

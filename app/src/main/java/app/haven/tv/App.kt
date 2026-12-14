@@ -1,0 +1,20 @@
+package app.haven.tv
+
+import android.app.Application
+
+/** Starts the crash guard before anything else in the app runs (CrashGuard.kt). */
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // Debug builds: disk or network on the main thread, and leaked closables, show in logcat (tag StrictMode)
+        if (BuildConfig.DEBUG) {
+            android.os.StrictMode.setThreadPolicy(android.os.StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build())
+            android.os.StrictMode.setVmPolicy(android.os.StrictMode.VmPolicy.Builder().detectLeakedClosableObjects()
+                .detectLeakedSqlLiteObjects().detectActivityLeaks().penaltyLog().build())
+        }
+        CrashGuard.install(this)
+        WakeReturn.publishSwitchOn(this)   // the computer reads whether to open Haven at switch on
+        WakeReturn.ensureReceiver(this)   // a wake is known even with the Home button watch off
+        WatchRepair.schedule(this)   // puts the Home button watch back if the TV kills the app
+    }
+}

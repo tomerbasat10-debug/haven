@@ -32,7 +32,7 @@
 
     <!-- See every app that has a TV launcher entry, so the fallback grid and app tiles can list them. -->
     <queries>
-        <!-- The other Couch TV app, so only the one that holds the home opens at power on (WakeReturn.ownsWake). -->
+        <!-- The on-TV Couch TV app, so only the one that holds the home opens at power on (WakeReturn.ownsWake). -->
         <package android:name="dev.couchtv.ontv" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -44,7 +44,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <!-- The TV's own homes: the Home button watch looks for them (FireWatch.kt), and the crash
-             guard hands the screen to one if couch-tv keeps crashing (CrashGuard.kt). -->
+             guard hands the screen to one if Haven keeps crashing (CrashGuard.kt). -->
         <package android:name="com.amazon.tv.launcher" />
         <!-- Fire TV apps with no Leanback tile (like Appstore and Audible, #169, #238) -->
         <package android:name="com.amazon.venezia" />
@@ -90,11 +90,11 @@
         <intent><action android:name="android.settings.SETTINGS" /></intent>
     </queries>
 
-    <!-- The app's name in the TV's app list and to the TV's voice assistant ("Hey Google, open Couch TV"):
-         Couch TV, as the on-TV app is called; "Home" was too plain for the assistant to find (23 Nov 2026) -->
+    <!-- The app's name in the TV's app list and to the TV's voice assistant ("Hey Google, open Haven"):
+         "Home" was too plain for the assistant to find (23 Nov 2026) -->
     <application
         android:name=".App"
-        android:label="Couch TV"
+        android:label="@string/app_name"
         android:icon="@drawable/icon"
         android:banner="@drawable/banner"
         android:theme="@style/Home"
@@ -146,7 +146,7 @@
         </service>
         <!-- About every 15 minutes, even after the TV killed the app: switches the Home button
              watch back on if it is listed as on but not running (WatchRepair.kt). -->
-        <!-- The "Fix it" card after couch-tv did not open when the TV was switched on (WakeReturn.kt). -->
+        <!-- The "Fix it" card after Haven did not open when the TV was switched on (WakeReturn.kt). -->
         <activity
             android:name=".FixItActivity"
             android:exported="false"
