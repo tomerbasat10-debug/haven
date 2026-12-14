@@ -1,0 +1,72 @@
+# Unit tests and a debug build on every push and pull request to main.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android platform 34
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Robolectric jars cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('**/*.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.kts', 'gradle/**') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Maven Central and Robolectric mirror for this runner
+        # the same Google mirror build.yml uses (repo.maven.apache.org answers 429 to GitHub's runners)
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          printf '%s\n' \
+            'beforeSettings { s ->' \
+            '  // plugins too: the plugin portal redirects their dependencies to repo.maven.apache.org (429 on 12 Dec 2026)' \
+            '  s.pluginManagement.repositories { maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }; gradlePluginPortal(); google() }' \
+            '}' \
+            'settingsEvaluated { s ->' \
+            '  def repos = s.dependencyResolutionManagement.repositories' \
+            '  def m = repos.maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }' \
+            '  repos.remove(m); repos.add(0, m)' \
+            '}' > "$HOME/.gradle/init.d/central-mirror.gradle"
+          printf '%s\n' \
+            'allprojects {' \
+            '  tasks.withType(Test).configureEach {' \
+            '    systemProperty "robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2"' \
+            '  }' \
+            '}' > "$HOME/.gradle/init.d/robolectric-mirror.gradle"
+
+      - name: Unit tests and debug build
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
+      - name: Unit test failures (only when the tests fail)
+        if: failure()
+        run: |
+          for f in app/build/test-results/testDebugUnitTest/*.xml; do
+            [ -f "$f" ] && grep -q "<failure" "$f" && { echo "== $f"; grep -A12 "<failure" "$f" | head -60; }
+          done
+          true
