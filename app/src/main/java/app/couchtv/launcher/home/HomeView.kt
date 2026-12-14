@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.couchtv.launcher.AppActions
 import app.couchtv.launcher.MainActivity
 import app.couchtv.launcher.R
 import app.couchtv.launcher.Updater
@@ -117,9 +118,9 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     private var swallow = -1
     private val idle = Runnable { idleNow() }
     val topBar = TopBarView(a, onWho = { n -> HomeSettings.setWho(a, n) }, onQuick = { q -> quick(q) })
-    val shelf = ShelfRowView(a, onOpen = { id -> a.openWatchNextItem(id) }, onDismiss = { id -> dismiss(id) })
-    val dock: DockView = DockView(a, onOpen = { p -> a.launchPackage(p) }, onFocus = { p -> dockFocus(p) }, onMenu = { })
-    internal val sleep = SleepMenu(a, u) { m -> a.setNativeSleepTimer(m) }
+    val shelf = ShelfRowView(a, onOpen = { id -> a.watchNext.openItem(id) }, onDismiss = { id -> dismiss(id) })
+    val dock: DockView = DockView(a, onOpen = { p -> AppActions.launchPackage(a, p) }, onFocus = { p -> dockFocus(p) }, onMenu = { })
+    internal val sleep = SleepMenu(a, u) { m -> a.watchNext.setSleepTimer(m) }
     /** The gear's native settings (spec 2026-12-11): every key while it shows; the home behind redraws on each change. */
     internal val settingsPanel = SettingsPanel(a, u) { SettingsModel(a, a.settingsEnv) }
 
@@ -175,8 +176,8 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         dock.onMore = { open ->
             for (v in listOf(cards, shelf, topShelf, cards.glowView)) { v.animate().cancel(); v.animate().alpha(if (open) 0f else 1f).setDuration(150L).start() }
         }
-        dock.onInfo = { p -> a.showAppInfo(p) }
-        dock.onUninstall = { p -> a.uninstallApp(p) }
+        dock.onInfo = { p -> AppActions.showAppInfo(a, p) }
+        dock.onUninstall = { p -> AppActions.uninstallApp(a, p) }
         // the still only, decoded once: the aerial starts with the first refresh, after the first frame
         background.showStill(settings)
         showCached()
@@ -455,7 +456,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
 
     private fun quick(q: Quick) {
         when (q) {
-            Quick.SLEEP -> { sleep.show(a.getNativeSleepMinutes()); sleep.requestFocus() }
+            Quick.SLEEP -> { sleep.show(a.watchNext.sleepMinutes()); sleep.requestFocus() }
             Quick.INPUTS -> a.openInputs()
             Quick.SCREENSAVER -> a.startScreensaver()
             Quick.SCREEN_OFF -> { screenOff = true; a.setScreenOff(true) }
@@ -469,7 +470,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
 
     private fun dismiss(id: String) {
         val s = shows.firstOrNull { it.id == id } ?: return
-        a.dismissWatchNextItem(id, s.pkg, s.title)
+        a.watchNext.dismissItem(id, s.pkg, s.title)
         shows = shows.filter { it.id != id }
         val keep = shows
         executor.execute { cache.put(WATCH_NEXT, showsJson(keep)) }
@@ -537,7 +538,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
 
     // ---------------- the sleep timer menu ----------------
 
-    /** The web's sleep menu (app.js openMenu): Off, 15, 30, 60 and 90 minutes; OK sets MainActivity's sleep timer. */
+    /** The sleep menu: Off, 15, 30, 60 and 90 minutes; OK sets the sleep timer (WatchNextActions). */
     internal class SleepMenu(c: Context, private val u: Float, private val onPick: (Int) -> Unit) : FrameLayout(c) {
         private val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR }
         private val rows = ArrayList<TextView>()

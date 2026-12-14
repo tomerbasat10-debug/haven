@@ -6,12 +6,10 @@ import app.couchtv.launcher.home.HomeView
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -29,8 +27,8 @@ import java.util.concurrent.Executors
 
 /**
  * The TV home screen: the native home (HomeView.kt) full screen, drawn by the app itself with no web page.
- * This activity holds it, hands it the remote's keys, and does what only an activity can: open apps, Watch Next
- * items, the TV's settings, inputs and screensaver.
+ * This activity holds it, hands it the remote's keys, and does what only an activity can: the TV's inputs,
+ * screensaver and screen off. Opening apps is in AppActions, Watch Next and the sleep timer in WatchNextActions.
  */
 class MainActivity : Activity() {
 
@@ -44,6 +42,9 @@ class MainActivity : Activity() {
     private var resumed = false
 
     private val prefs by lazy { getSharedPreferences("home", MODE_PRIVATE) }
+
+    /** Keep watching (open, hide, the permission) and the sleep timer, which brings the screensaver up. */
+    internal val watchNext = WatchNextActions(this) { startScreensaver() }
 
     /**
      * `home.render_height` (config.json): draw the home this many pixels high in its own hardware layer and
@@ -107,7 +108,7 @@ class MainActivity : Activity() {
             addDataScheme("package")
         })
         listenForChanges(android.content.IntentFilter(Intent.ACTION_LOCALE_CHANGED))
-        askWatchNextPermission()
+        watchNext.askPermission()
         FireWatch.ensure(this)   // only once a computer has granted secure settings
         main.postDelayed({ FireWatch.rebindIfUnbound(applicationContext) }, 10_000L)   // listed but not bound after a force-stop
         // At power-on the network is often not up yet: the weather and Shabbat times are asked for the moment it is.
@@ -147,12 +148,7 @@ class MainActivity : Activity() {
         homeView?.resume()
         restoreTimeout(resume = true)   // back in front: the normal screen timeout goes back (not for the first moments of a press, see ambientAt)
         hideSystemBars()
-        // Back within a moment of opening a channel card: the app crashed on the way in (see
-        // openWatchNextItem). Open it once more; this time it starts cold.
-        channelOpened?.let { (at, i) ->
-            channelOpened = null
-            if (android.os.SystemClock.elapsedRealtime() - at < CHANNEL_RETRY_MS) start(i)
-        }
+        watchNext.resumed()   // a channel card's app that crashed on the way in is opened once more
         Updater.resumed(this)   // the daily look for a new release (Home settings, Updates)
     }
 
@@ -237,7 +233,7 @@ class MainActivity : Activity() {
     internal fun canOpenInputs(): Boolean = inputsIntent() != null || passthroughInputs().isNotEmpty()
 
     /** The TV's own input list (HDMI and the rest). */
-    internal fun openInputs(): Boolean = inputsIntent()?.let { start(it) } ?: false
+    internal fun openInputs(): Boolean = inputsIntent()?.let { AppActions.start(this, it) } ?: false
 
     /**
      * The TV's screensaver: Google TV's Ambient mode, where the source and the Google Photos albums are chosen.
@@ -252,7 +248,7 @@ class MainActivity : Activity() {
     private fun openAmbientSettings(): Boolean {
         val i = Intent(AMBIENT_SETTINGS)
         if (packageManager.resolveActivity(i, 0) == null) return false
-        return start(i)
+        return AppActions.start(this, i)
     }
 
     /** Screen off: the window's backlight override drops to 0 while sound (soundscapes, background media) goes on. */
@@ -407,7 +403,7 @@ class MainActivity : Activity() {
     }
 
     /** The TV's apps with their labels. Cached: reading labels for 30 apps is slow on this TV. */
-    private fun tvApps(): List<ResolveInfo> = appList().map { it.first }
+    private fun tvApps(): List<ResolveInfo> = HomeData.appList(this).map { it.first }
 
     /** What the native settings (home.SettingsPanel) do outside the stored settings. */
     internal val settingsEnv: app.couchtv.launcher.home.SettingsEnv = object : app.couchtv.launcher.home.SettingsEnv {
@@ -420,193 +416,9 @@ class MainActivity : Activity() {
         override fun checkUpdates() = Updater.check(this@MainActivity, true)
         override fun installUpdate() = Updater.install(this@MainActivity)
         override fun setUpdatesAuto(on: Boolean) = Updater.setAuto(this@MainActivity, on)
-        override fun openAndroidSettings(): Boolean = openAndroidSettingsNow()
+        override fun openAndroidSettings(): Boolean = AppActions.openAndroidSettings(this@MainActivity)
         override fun version(): String = BuildConfig.VERSION_NAME
         override fun changed() { homeView?.refresh() }
-    }
-
-    /**
-     * The TV's own Settings, from the native settings. The first of these the TV can open (B6: the gear's "TV settings"
-     * did not open on the yes box, so it no longer relies on ACTION_SETTINGS alone).
-     */
-    private fun openAndroidSettingsNow(): Boolean {
-        val tv = "com.android.tv.settings"
-        // the TV's own Settings app before the generic action: on the yes box ACTION_SETTINGS resolves but does not open
-        val tries = listOfNotNull(
-            Intent().setClassName(tv, "$tv.MainSettings"),
-            packageManager.getLeanbackLaunchIntentForPackage(tv),
-            Intent(Settings.ACTION_SETTINGS),
-            packageManager.getLaunchIntentForPackage(tv),
-        )
-        val i = tries.firstOrNull { packageManager.resolveActivity(it, 0) != null } ?: return false
-        return startSettings(i)
-    }
-
-    private fun appList(): List<Pair<ResolveInfo, String>> = HomeData.appList(this)
-
-    // ------------------------------------------------------------ Watch Next (keep watching with no computer)
-
-    private val WATCH_NEXT = HomeData.WATCH_NEXT
-    private val READ_TV = HomeData.READ_TV
-    /** The channel card opened last and when, for one retry if the app crashes on the way in. */
-    @Volatile private var channelOpened: Pair<Long, Intent>? = null
-    private val CHANNEL_RETRY_MS = 3000L
-
-    /** Asks once. Without it Android answers the Watch Next query with nothing. */
-    private fun askWatchNextPermission() {
-        if (checkSelfPermission(READ_TV) == PackageManager.PERMISSION_GRANTED) return
-        if (prefs.getBoolean("askedWatchNext", false)) return
-        prefs.edit().putBoolean("askedWatchNext", true).apply()
-        try { requestPermissions(arrayOf(READ_TV), 77) } catch (e: Exception) {}
-    }
-
-    internal fun openWatchNextItem(id: String): Boolean {
-        try {
-            // a card from an app's own Continue Watching channel (channelCards), or a Watch Next row
-            val fromChannel = id.startsWith(HomeData.CHANNEL_CARD)
-            val (pkg, raw) = (if (fromChannel) channelItem(id.removePrefix(HomeData.CHANNEL_CARD)) else watchNextRow(id)) ?: return false
-            if (raw != null) {
-                try {
-                    val i = Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
-                    // only ever open something in the app that owns the item
-                    if (i.component != null && i.component!!.packageName != pkg) i.component = null
-                    i.`package` = pkg
-                    i.selector = null
-                    // A channel card opens in a fresh task, and is remembered for one retry: Stremio
-                    // already running with a show open swaps its old screen out for a link, and on
-                    // an onn 4K Pro (Android 14, with the Home button watch on) that swap can crash
-                    // it in Android's accessibility code, which lands back here at once. Its next
-                    // start is a cold one, which opens the link cleanly (onResume).
-                    if (fromChannel) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                    if (i.resolveActivity(packageManager) != null && start(i)) {
-                        if (fromChannel) channelOpened = android.os.SystemClock.elapsedRealtime() to Intent(i)
-                        return true
-                    }
-                } catch (e: Exception) {}
-            }
-            return launchPackage(pkg)
-        } catch (e: Exception) {}
-        return false
-    }
-
-    /** A Watch Next row's app and link, by its row id. */
-    private fun watchNextRow(id: String): Pair<String, String?>? {
-        if (!Regex("[0-9]{1,18}").matches(id)) return null
-        val uri = android.content.ContentUris.withAppendedId(WATCH_NEXT, id.toLong())
-        contentResolver.query(uri, arrayOf("package_name", "intent_uri"), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0)?.let { return it to c.getString(1) }
-        }
-        return null
-    }
-
-    /**
-     * A channel card's app and link, by the app's own id for the item. The app rewrites its channel
-     * whenever it changes, so the item is looked up again as it opens, and the link is the app's
-     * current one for it (Stremio's resumes the episode where it stopped).
-     */
-    private fun channelItem(item: String): Pair<String, String?>? {
-        if (!HomeData.CHANNEL_ITEM.matches(item)) return null
-        for ((channel, pkg) in HomeData.continueChannels(this)) {
-            contentResolver.query(HomeData.programsOf(channel), arrayOf("internal_provider_id", "intent_uri"), null, null, null)?.use { c ->
-                while (c.moveToNext()) if (c.getString(0) == item) return pkg to c.getString(1)
-            }
-        }
-        return null
-    }
-
-    private var nativeSleepTimer: Runnable? = null
-    private var nativeSleepEndMs: Long = 0L
-
-    internal fun dismissWatchNextItem(id: String, pkg: String, title: String): Boolean {
-        if (id.isBlank() && pkg.isBlank()) return false
-        return try {
-            val hidden = prefs.getStringSet("hidden_watch_next_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
-            if (id.isNotBlank()) hidden.add(id)
-            if (pkg.isNotBlank() && title.isNotBlank()) hidden.add("$pkg|$title")
-            prefs.edit().putStringSet("hidden_watch_next_ids", hidden).apply()
-            true
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    internal fun setNativeSleepTimer(minutes: Int): Boolean {
-        nativeSleepTimer?.let { main.removeCallbacks(it) }
-        nativeSleepTimer = null
-        if (minutes <= 0) {
-            nativeSleepEndMs = 0L
-            return true
-        }
-        nativeSleepEndMs = System.currentTimeMillis() + (minutes * 60 * 1000L)
-        val runnable = Runnable {
-            nativeSleepEndMs = 0L
-            main.post {
-                if (!startAmbientNow()) {
-                    val i = Intent(AMBIENT_SETTINGS)
-                    if (packageManager.resolveActivity(i, 0) != null) start(i)
-                }
-            }
-        }
-        nativeSleepTimer = runnable
-        main.postDelayed(runnable, minutes * 60 * 1000L)
-        return true
-    }
-
-    internal fun getNativeSleepMinutes(): Int {
-        if (nativeSleepEndMs <= 0L) return 0
-        val diff = nativeSleepEndMs - System.currentTimeMillis()
-        if (diff <= 0L) return 0
-        return ((diff + 59999L) / 60000L).toInt()
-    }
-
-    /** Hold OK on an app, "Uninstall" (the native home's menu): Android's own remove dialog, never ourselves. */
-    internal fun uninstallApp(pkg: String): Boolean {
-        if (pkg.isBlank() || pkg == packageName) return false
-        main.post {
-            val del = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                startActivity(del)
-            } catch (e: Exception) {
-                try {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (e2: Exception) {}
-            }
-        }
-        return true
-    }
-
-    /** Hold OK on an app, "App info": Android's app details screen for that package. */
-    internal fun showAppInfo(pkg: String): Boolean {
-        if (pkg.isBlank()) return false
-        return start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
-    }
-
-    internal fun launchPackage(pkg: String): Boolean {
-        val i = packageManager.getLeanbackLaunchIntentForPackage(pkg)
-            ?: packageManager.getLaunchIntentForPackage(pkg)
-            ?: return false
-        // Bell's Fibe app is the home on a Bell Streamer and also its live TV: opened on purpose, it stays (#168).
-        if (pkg == FireWatch.BELL_FIBE_HOME) FireWatch.fibeOpenedNow()
-        if (pkg == "com.android.tv.settings") return startSettings(i)
-        return start(i)
-    }
-
-    /** Starts a Settings screen. The Settings app keeps one task, so it is cleared: TV settings opens on its main
-     *  menu, not on whichever settings page was left open last time (Network, say). */
-    private fun startSettings(i: Intent): Boolean = start(i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
-
-    private fun start(i: Intent): Boolean = try {
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        main.post {
-            try {
-                startActivity(i)
-            } catch (_: Exception) {
-            }
-        }
-        true
-    } catch (e: Exception) {
-        false
     }
 
     private fun hideSystemBars() {

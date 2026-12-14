@@ -96,7 +96,7 @@ internal class ShowCard(c: Context, private val u: Float, val show: ShowEntry, a
 
 /**
  * Keep watching on the native home: a row of glass cards. Left/Right move, OK calls [onOpen] with the show's id
- * (the caller maps it to MainActivity.openWatchNextItem), holding OK calls [onDismiss] (dismissWatchNextItem) and the
+ * (the caller maps it to WatchNextActions.openItem), holding OK calls [onDismiss] (dismissItem) and the
  * card leaves the row. An empty list hides the row. [onKey] fires on every key so the background can noteKey().
  */
 class ShelfRowView(

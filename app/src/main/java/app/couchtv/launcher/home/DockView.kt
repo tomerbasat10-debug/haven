@@ -268,7 +268,7 @@ class DockView(
     /** More apps opened (true) or closed (false): HomeView hides the widgets the grid would cover (B2). */
     var onMore: ((open: Boolean) -> Unit)? = null
     var onKey: (() -> Unit)? = null
-    /** MainActivity.showAppInfo / uninstallApp. */
+    /** AppActions.showAppInfo / uninstallApp. */
     var onInfo: ((String) -> Unit)? = null
     var onUninstall: ((String) -> Unit)? = null
     internal var cache: HomeCache = HomeCache(File(c.cacheDir, "home"))
