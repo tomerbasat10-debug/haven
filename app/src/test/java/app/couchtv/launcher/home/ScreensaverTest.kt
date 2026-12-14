@@ -32,7 +32,6 @@ class ScreensaverTest {
     private val main get() = shadowOf(Looper.getMainLooper())
 
     @Before fun quiet() {
-        CrashGuard.bootId = { "boot" }
         HomeView.executor = Executor { it.run() }
         DockIcons.executor = Executor { }
         Posters.resetForTest(); Posters.executor = Executor { }; Posters.topExecutor = Executor { }
@@ -49,7 +48,6 @@ class ScreensaverTest {
         CrashGuard.reset(ctx)
         HomeView.executor = Executor { it.run() }
         Weather.resetForTest(); Shabbat.resetForTest(); AerialPlayer.resetForTest(); DockIcons.resetForTest()
-        CrashGuard.nativeHome = false
     }
 
     private fun start(): ActivityController<MainActivity> {

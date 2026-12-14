@@ -15,7 +15,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** Asking for the watch back and marking our own change, the person's own off, and the switch the computer reads. */
+/** Marking our own change, the person's own off, and the switch the computer reads. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class WatchLinkTest {
@@ -34,20 +34,6 @@ class WatchLinkTest {
         FireWatch.ownChangeAt = -1_000_000L
         FireWatch.ownChange()
         assertTrue("stamped just now", android.os.SystemClock.elapsedRealtime() - FireWatch.ownChangeAt < 5_000)
-    }
-
-    @Test fun watchBackAnswersDeclinedAndPutsNothingBackForAPersonWhoTurnedItOff() {
-        withHome(); FireWatch.markDeclined(ctx)
-        assertEquals("declined", FireWatch.watchBack(ctx))
-        assertTrue("nothing written", list().isNullOrEmpty())
-    }
-
-    @Test fun watchBackListsTheWatchAndSaysOffWhileItIsNotBound() {
-        withHome()
-        FireWatch.connected = false
-        // a robolectric process never binds the service: listed yes, bound no, so the answer is off (never "on" before it is bound)
-        assertEquals("off", FireWatch.watchBack(ctx))
-        assertTrue("listed", list().orEmpty().contains(me))
     }
 
     // ---- the person's own off (ensure, MainActivity, Restore and the Fix it card go through it)

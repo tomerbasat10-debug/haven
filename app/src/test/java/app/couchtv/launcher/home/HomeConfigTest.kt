@@ -48,9 +48,4 @@ class HomeConfigTest {
         HomeConfig.bundledText = { null }
         assertEquals(0, HomeConfig.json(c).length())
     }
-
-    @Test fun theBuiltInCopySwitchesTheNativeHomeOffToo() {
-        HomeConfig.bundledText = { "window.COUCH_CONFIG = {\"home\":{\"native\":false}};" }
-        assertTrue(HomeMode.switchedOff(c))
-    }
 }

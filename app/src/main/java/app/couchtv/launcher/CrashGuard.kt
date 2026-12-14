@@ -9,8 +9,8 @@ import android.util.Log
  * down, synchronously, so they survive the process dying:
  *
  * - every start of the home that never settled (ran for SETTLE_MS without dying). This catches any
- *   kind of crash at start, including native ones and the WebView's own crash handler, which ends
- *   the process before a Java handler further down the chain runs;
+ *   kind of crash at start, including native ones, which end the process before a Java handler
+ *   runs;
  * - every uncaught Java exception, at any time.
  *
  * A start that never settled is struck off again when Android says its process was killed rather than crashed
@@ -24,16 +24,11 @@ import android.util.Log
  * screen instead of itself, and the Home button watch stops bringing couch-tv back, until the
  * last one is ASIDE_MS old. Then it tries again by itself.
  *
- * The TV's own home stays installed and switched on (apply.sh never switches it off), so there is
+ * The TV's own home stays installed and switched on (nothing here switches it off), so there is
  * always one to stand aside to.
  *
- * The native home (MainActivity with HomeView) keeps a count of its own, beside the one above: an uncaught exception
- * thrown by the native home's own code while it is the active home ([nativeHome], and a frame of HomeView's package or
- * MainActivity in the stack) is also written under "native_crashes". Unsettled starts are not (on a 2 GB TV the
- * memory killer ends the home behind an app all the time), nor is a crash of FireWatch or a server thread.
- * Two within WINDOW_MS and the native home steps back ([nativeFailed]): the next starts load the old web home, and
- * the general count is cleared so that start is not stood aside. The step back ends after NATIVE_OFF_MS or at the
- * next boot, whichever comes first, and apply.sh's settings ([reset]) end it at once.
+ * There is no other home inside the app to fall back to: standing aside always hands the screen to the TV's own
+ * home ([openStockHome]). A new version of the app starts with a clean count ([reset]).
  */
 object CrashGuard {
     private const val PREFS = "crash_guard"
@@ -42,43 +37,29 @@ object CrashGuard {
     const val SETTLE_MS = 20_000L                  // a start that runs this long counts as healthy
     private const val LIMIT = 2
     private const val QUICK_MS = 60_000L           // below Android 11: unsettled starts this close are a crash loop
-    /** How long the web home stands in after the native home crashed twice (or until the next boot). */
-    const val NATIVE_OFF_MS = 6 * 60 * 60_000L
-    private const val HOME_PKG = "app.couchtv.launcher.home."
-    private const val MAIN = "app.couchtv.launcher.MainActivity"
 
     @Volatile private var recorded = false   // one crash is one record, however many recorders are in the chain
-    /** True while the native home is the active home (MainActivity sets it): its own crashes then count against it. */
-    @Volatile var nativeHome = false
-    /** The time since boot and this boot's id (tests swap them). */
-    internal var elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() }
-    internal var bootId: (Context) -> String = { c -> realBootId(c) }
 
     private class Recorder(val app: Context, val before: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
         override fun uncaughtException(t: Thread, e: Throwable) {
             if (!recorded) {
                 recorded = true
                 runCatching { add(app, "crashes") }
-                runCatching { nativeCrash(app, e) }
             }
             before?.uncaughtException(t, e)
         }
     }
 
-    /**
-     * Puts the crash recorder first in line. Called again after the WebView starts, because the
-     * WebView puts its own handler in front, and that one ends the process straight away.
-     */
+    /** Puts the crash recorder first in line (App.onCreate, and MainActivity.onCreate in case another handler went in front). */
     fun install(c: Context) {
         val current = Thread.getDefaultUncaughtExceptionHandler()
         if (current is Recorder) return
         Thread.setDefaultUncaughtExceptionHandler(Recorder(c.applicationContext, current))
     }
 
-    /** A fresh try: apply.sh sent new settings, or a new version of the app was installed. */
+    /** A fresh try: a new version of the app was installed (FireWatch.Restore). */
     fun reset(c: Context) {
-        runCatching { prefs(c).edit().remove("starts").remove("crashes").remove("native_crashes").remove("native_off_at").remove("native_off_boot")
-            .remove("exit_seen").commit() }
+        runCatching { prefs(c).edit().remove("starts").remove("crashes").remove("exit_seen").commit() }
     }
 
     /** The home is starting fresh: written down until settled() says it lived. */
@@ -87,61 +68,6 @@ object CrashGuard {
     /** The home has run SETTLE_MS without dying: its start was a good one. */
     fun settled(c: Context) {
         runCatching { prefs(c).edit().remove("starts").apply() }
-    }
-
-    /**
-     * Written down when [e] was thrown by the native home's own code while it is the active home: a frame of the
-     * home package (HomeView and its parts) or MainActivity, anywhere in the stack or its causes.
-     */
-    internal fun nativeCrash(c: Context, e: Throwable) {
-        if (!nativeHome || !fromNativeHome(e)) return
-        add(c, "native_crashes")
-    }
-
-    internal fun fromNativeHome(e: Throwable): Boolean {
-        var t: Throwable? = e
-        var depth = 0
-        while (t != null && depth++ < 8) {
-            // MainActivity's own code, but not its Native bridge, which a web screen's page calls
-            if (t.stackTrace.any { f -> f.className.startsWith(HOME_PKG) || f.className == MAIN ||
-                    (f.className.startsWith(MAIN + "\u0024") && !f.className.startsWith(MAIN + "\u0024Native")) }) return true
-            t = t.cause
-        }
-        return false
-    }
-
-    /**
-     * True while the native home steps back for the web home: it crashed twice within WINDOW_MS, less than
-     * NATIVE_OFF_MS ago, on this boot. The first time it is found, the general count is cleared, so the web home opens
-     * instead of the TV's own home standing in.
-     */
-    fun nativeFailed(c: Context): Boolean = runCatching {
-        val p = prefs(c)
-        val boot = bootId(c)
-        val nowUp = elapsed()
-        val offAt = p.getLong("native_off_at", -1L)
-        if (offAt >= 0) {
-            if (p.getString("native_off_boot", null) == boot && nowUp - offAt in 0 until NATIVE_OFF_MS) return@runCatching true
-            p.edit().remove("native_off_at").remove("native_off_boot").commit()   // six hours on, or a new boot: the native home again
-        }
-        val now = System.currentTimeMillis()
-        val recent = times(p.getString("native_crashes", "")).filter { it <= now && now - it < WINDOW_MS }
-        val failed = recent.size >= LIMIT
-        if (failed) {
-            Log.w("couchtv.guard", "the native home crashed twice lately: the web home stands in for a few hours")
-            p.edit().putLong("native_off_at", nowUp).putString("native_off_boot", boot)
-                .remove("native_crashes").remove("starts").remove("crashes").commit()
-        }
-        failed
-    }.getOrDefault(false)
-
-    /** Android's boot count (API 24+), else when this boot began, to the minute. */
-    private fun realBootId(c: Context): String {
-        if (android.os.Build.VERSION.SDK_INT >= 24) {
-            val n = runCatching { android.provider.Settings.Global.getInt(c.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
-            if (n >= 0) return "count:" + n
-        }
-        return "up:" + (System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()) / 60_000L
     }
 
     /** True while couch-tv has crashed too often lately, so the TV's own home should be on screen. */
@@ -160,7 +86,7 @@ object CrashGuard {
     }.getOrDefault(false)
 
     /**
-     * Opens the TV's own home screen (Google TV, Android TV, Fire TV or a maker's own), never this
+     * Opens the TV's own home screen (Google TV, Android TV or a maker's own), never this
      * app. False when the TV has no other home, then the caller carries on as the home.
      */
     fun openStockHome(c: Context): Boolean {
@@ -172,7 +98,6 @@ object CrashGuard {
                 !it.name.endsWith("RecoveryActivity") && !it.name.endsWith("ResolverActivity") }
         val pick = homes.firstOrNull { it.packageName == FireWatch.GOOGLE_TV_HOME }
             ?: homes.firstOrNull { it.packageName == FireWatch.ANDROID_TV_HOME }
-            ?: homes.firstOrNull { it.packageName == FireWatch.AMAZON_HOME }
             ?: homes.firstOrNull()
             ?: run { Log.w("couchtv.guard", "couch-tv keeps crashing, but the TV has no other home to hand over to"); return false }
         return runCatching {
@@ -200,7 +125,7 @@ object CrashGuard {
     internal fun crashLike(e: Exit): Boolean = e.reason in CRASH_LIKE
 
     // ApplicationExitInfo: REASON_UNKNOWN 0, REASON_CRASH 4, REASON_CRASH_NATIVE 5, REASON_ANR 6, REASON_INITIALIZATION_FAILURE 7.
-    // Unknown stays in: some builds report a native or WebView start crash that way, and missing a crash loop is worse.
+    // Unknown stays in: some builds report a native start crash that way, and missing a crash loop is worse.
     private val CRASH_LIKE = setOf(0, 4, 5, 6, 7)
 
     /**

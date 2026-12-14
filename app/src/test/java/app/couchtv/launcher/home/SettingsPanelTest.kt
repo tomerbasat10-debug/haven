@@ -31,7 +31,6 @@ class SettingsPanelTest {
         override fun checkUpdates() {}
         override fun installUpdate() {}
         override fun setUpdatesAuto(on: Boolean) {}
-        override fun openWeb(screen: String) {}
         override fun openAndroidSettings() = true
         override fun version() = "0.13.33"
         override fun changed() {}
@@ -100,7 +99,7 @@ class SettingsPanelTest {
         press(p, KeyEvent.KEYCODE_DPAD_DOWN)
         press(p, KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals("Weather", p.title)
-        assertEquals(listOf("place", "units"), p.rowIds)
+        assertEquals(listOf("units"), p.rowIds)
         press(p, KeyEvent.KEYCODE_BACK)
         assertEquals("Settings", p.title)
         assertEquals("weather", p.focusedId)

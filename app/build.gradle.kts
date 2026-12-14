@@ -3,9 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-/** The phone's Home settings page (phone/setup.html, shim.js), copied in as assets/www/ontv for PhoneServer.kt. */
+/** The phone's Home settings page (phone/setup.html, shim.js), copied in as assets/www/ontv for PhoneServer.kt.
+ *  A Sync, not a Copy: a file taken out of phone/ goes from the generated assets too. */
 val phonePage = rootProject.layout.projectDirectory.dir("phone")
-val copyPhonePage = tasks.register<Copy>("copyPhonePage") {
+val copyPhonePage = tasks.register<Sync>("copyPhonePage") {
     from(phonePage) { include("setup.html", "shim.js") }
     into(layout.buildDirectory.dir("generated/phonepage/www/ontv"))
 }
@@ -95,7 +96,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-datasource:1.4.1")
     implementation("androidx.media3:media3-database:1.4.1")
-    // Debug builds only: finds leaked activities, views and WebViews by itself (Apache 2.0)
+    // Debug builds only: finds leaked activities and views by itself (Apache 2.0)
     debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
     // Unit tests for the plain Kotlin rules (FireWatchTest), run with testDebugUnitTest (EPL 1.0).
     testImplementation("junit:junit:4.13.2")

@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
  *
  * Bottom to top: [background] (aerials or silk, night dim), the Shabbat glow, Top Shelf, the date and the glass clock,
  * the top bar (people, weather, quick buttons), the cards (Shabbat), Keep watching, the
- * Dock, the sleep timer menu; More apps opens over all of it. MainActivity puts a web screen's WebView above this view.
+ * Dock, the sleep timer menu; More apps opens over all of it.
  *
  * Instant-on: the constructor draws only from [HomeCache] (apps, Watch Next, weather, Shabbat, what the TV can do) and
  * the saved still: no package query, network or Watch Next read. MainActivity calls [refresh] after the first frame
@@ -54,13 +54,9 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     private var caps = Caps(inputs = false, screensaver = false)
     private var resumed = false
     private var firstDone = false
-    /** A web screen is over the home: the aerial stays stopped under it. */
-    private var covered = false
     private var dockKey: Any? = null
     private var topKey: Any? = null
     private var lastMinute = -1L
-    /** The view that had the keys at the last press: it gets them back when a web screen closes. */
-    private var lastZone: View? = null
     /** Screen off (the quick button): the next key wakes the screen and does nothing else. */
     internal var screenOff = false
         private set
@@ -198,7 +194,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     fun resume() {
         resumed = true
         if (firstDone) {
-            if (!covered) background.resume()
+            background.resume()
             refresh(warm = true)
         }
         main.removeCallbacks(tick)
@@ -220,7 +216,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     }
 
     /**
-     * Reads everything again: the settings (a web screen may have changed them), Watch Next, and the apps and what the
+     * Reads everything again: the settings, Watch Next, and the apps and what the
      * TV can do when they may have changed (the package receiver fired, or [APPS_STALE_MS] went by), off the main
      * thread and saved to [HomeCache]; the weather and Shabbat times when due. The background is set again only when
      * its setting changed. [warm]: resume() already brought the background back.
@@ -234,7 +230,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         settings = HomeSettings.read(a)
         // the background or the video quality changed (Home settings, Look): the background takes the new settings
         if (settings.background != before.background || settings.aerials4k != before.aerials4k) runCatching { background.show(settings) }
-        if (first && resumed && !covered && !warm) background.resume()
+        if (first && resumed && !warm) background.resume()
         bindAll(System.currentTimeMillis())
         loadRemote()
         loadLocal()
@@ -255,28 +251,6 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
 
     /** The network is back: the weather and Shabbat times, if they are due. */
     fun networkBack() = runCatching { loadRemote() }
-
-    /** A web screen opened over the home: the aerial stops and frees its decoder until it closes. */
-    fun webOpened() {
-        covered = true
-        main.removeCallbacks(idle)
-        leaveSaver(animate = false)
-        sleep.hide()
-        settingsPanel.close()
-        runCatching { topShelf.rest(null, shows) }
-        background.pause()
-    }
-
-    /** A web screen closed: the settings it may have changed show now, the aerial plays again, and the keys come back. */
-    fun webClosed() {
-        if (!alive()) return
-        covered = false
-        if (resumed && firstDone) background.resume()
-        refresh()
-        armIdle()
-        val z = lastZone?.takeIf { it.parent === this && it.visibility == View.VISIBLE } ?: dock
-        z.requestFocus()
-    }
 
     /** The gear (Dock tile, remote key): the native settings over the home. */
     fun openSettings() {
@@ -310,12 +284,12 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     /** Counts [SAVER_MS] again from now, while the home is in front with nothing over it. */
     private fun armIdle() {
         main.removeCallbacks(idle)
-        if (resumed && !covered && !released && !saver) main.postDelayed(idle, SAVER_MS)
+        if (resumed && !released && !saver) main.postDelayed(idle, SAVER_MS)
     }
 
     /** No key for [SAVER_MS]: the screensaver, unless a menu, the grid or a move is in the way (then wait again). */
     internal fun idleNow() {
-        if (!alive() || !resumed || covered || saver) return
+        if (!alive() || !resumed || saver) return
         val busy = screenOff || sleep.isShowing || settingsPanel.isShowing || focusedChild is AppGridView || dock.menuShowing || dock.lifting != null
         if (busy) { armIdle(); return }
         enterSaver()
@@ -462,9 +436,8 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         executor.execute {
             val fresh = if (withApps) runCatching { HomeData.apps(a) }.getOrNull() else null
             val wn = runCatching { HomeData.watchNext(a) }.getOrNull()
-            val c = if (withApps) a.Native().let { tvos ->
-                Caps(runCatching { tvos.canOpenInputs() }.getOrDefault(false), runCatching { tvos.canStartScreensaver() }.getOrDefault(false))
-            } else null
+            val c = if (withApps) Caps(runCatching { a.canOpenInputs() }.getOrDefault(false), runCatching { a.canStartScreensaver() }.getOrDefault(false))
+                else null
             fresh?.let { cache.put(APPS, appsJson(it)) }
             wn?.let { cache.put(WATCH_NEXT, showsJson(it)) }
             c?.let { cache.put(CAPS, capsJson(it)) }
@@ -481,12 +454,11 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     // ---------------- actions ----------------
 
     private fun quick(q: Quick) {
-        val tvos = a.Native()
         when (q) {
             Quick.SLEEP -> { sleep.show(a.getNativeSleepMinutes()); sleep.requestFocus() }
-            Quick.INPUTS -> tvos.openInputs()
-            Quick.SCREENSAVER -> tvos.startScreensaver()
-            Quick.SCREEN_OFF -> { screenOff = true; tvos.setScreenOff(true) }
+            Quick.INPUTS -> a.openInputs()
+            Quick.SCREENSAVER -> a.startScreensaver()
+            Quick.SCREEN_OFF -> { screenOff = true; a.setScreenOff(true) }
         }
     }
 
@@ -512,8 +484,6 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         shelf.takeIf { it.visibility == View.VISIBLE && it.shows.isNotEmpty() },
         dock,
     )
-
-    private fun zoneOf(v: View?): View? = zones().firstOrNull { it === v }
 
     private fun go(v: View) {
         v.requestFocus()
@@ -541,12 +511,11 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
             return true
         }
         if (screenOff) {
-            if (e.action == KeyEvent.ACTION_DOWN) { screenOff = false; runCatching { a.Native().setScreenOff(false) } }
+            if (e.action == KeyEvent.ACTION_DOWN) { screenOff = false; runCatching { a.setScreenOff(false) } }
             return true
         }
         if (sleep.isShowing) return sleep.handle(e)
         if (settingsPanel.isShowing) return settingsPanel.handle(e)
-        zoneOf(focusedChild)?.let { lastZone = it }
         // More apps (over everything) has every key; it closes itself on Back
         if (focusedChild is AppGridView) return super.dispatchKeyEvent(e) || true
         val k = e.keyCode

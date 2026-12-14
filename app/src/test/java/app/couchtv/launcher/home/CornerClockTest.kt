@@ -36,7 +36,6 @@ class CornerClockTest {
     private val main get() = shadowOf(Looper.getMainLooper())
 
     @Before fun quiet() {
-        CrashGuard.bootId = { "boot" }
         HomeView.executor = Executor { it.run() }
         DockIcons.executor = Executor { }
         Posters.resetForTest(); Posters.executor = Executor { }; Posters.topExecutor = Executor { }
@@ -53,7 +52,6 @@ class CornerClockTest {
         CrashGuard.reset(ctx)
         HomeView.executor = Executor { it.run() }
         Weather.resetForTest(); Shabbat.resetForTest(); AerialPlayer.resetForTest(); DockIcons.resetForTest()
-        CrashGuard.nativeHome = false
     }
 
     /** One frame: the traversal the view root runs after a requestLayout (and skips without one). */

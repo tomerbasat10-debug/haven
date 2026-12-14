@@ -17,7 +17,6 @@
     <string name="shabbat_havdalah">הבדלה %1$s</string>
     <string name="sleep_off">כבוי</string>
     <string name="sleep_minutes">%1$d דקות</string>
-    <string name="web_loading">טוען</string>
 
     <!-- native settings (11 Dec) -->
     <string name="set_title">הגדרות</string>
@@ -36,7 +35,6 @@
     <string name="set_clock">שעון</string>
     <string name="set_clock_24">24 שעות</string>
     <string name="set_clock_12">12 שעות</string>
-    <string name="set_place">מקום</string>
     <string name="set_place_none">לא נבחר</string>
     <string name="set_units">מעלות</string>
     <string name="set_celsius">צלזיוס</string>
@@ -49,7 +47,6 @@
     <string name="set_shabbat_look">מראה שבת</string>
     <string name="set_on">פועל</string>
     <string name="set_off">כבוי</string>
-    <string name="set_people_edit">עריכה מהטלפון</string>
     <string name="set_wake">לפתוח את Couch TV כשהטלוויזיה נדלקת</string>
     <string name="set_updates">בדיקת עדכונים</string>
     <string name="set_quality">איכות הסרטונים</string>
@@ -66,10 +63,6 @@
     <string name="set_update_net">אין חיבור ל-GitHub</string>
     <string name="set_update_failed">לא הותקן, שום דבר לא השתנה</string>
     <string name="set_updates_auto">להודיע על גרסה חדשה</string>
-    <string name="set_phone">הגדרה מהטלפון</string>
     <string name="set_android">הגדרות אנדרואיד</string>
-    <string name="set_help">עזרה ואיפוס</string>
-    <string name="set_designs">עיצובים</string>
-    <string name="set_advanced">מתקדם (המסך הישן)</string>
     <string name="set_version">גרסה</string>
 </resources>

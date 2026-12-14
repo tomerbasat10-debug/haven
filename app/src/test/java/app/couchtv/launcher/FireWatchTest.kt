@@ -1,6 +1,5 @@
 package app.couchtv.launcher
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,15 +34,9 @@ class FireWatchTest {
     @Test fun neverSawTheHomeLeavesItAlone() {
         assertFalse(again(false, 0, 0, 5_000))
     }
-}
 
-/** What the Helper's `watch_back` message is answered with (rows 3 and 24 of the 4 Dec review). */
-class WatchBackRulesTest {
-    @Test fun answersSayWhatHappenedAndOnMeansBound() {
-        assertEquals("declined", FireWatch.watchBackAnswer(declined = true, listedAfter = false, connected = false))
-        assertEquals("declined", FireWatch.watchBackAnswer(declined = true, listedAfter = true, connected = true))
-        assertEquals("on", FireWatch.watchBackAnswer(declined = false, listedAfter = true, connected = true))
-        assertEquals("listed but not bound is not on", "off", FireWatch.watchBackAnswer(declined = false, listedAfter = true, connected = false))
-        assertEquals("off", FireWatch.watchBackAnswer(declined = false, listedAfter = false, connected = false))
+    // couch-tv and Haven can both be installed, each with its own watch: Haven must never take couch-tv for the TV's own home
+    @Test fun couchTvIsNotTheTvsOwnHome() {
+        assertFalse(FireWatch.isStockHome("app.couchtv.launcher", "app.couchtv.launcher.MainActivity", emptySet()))
     }
 }

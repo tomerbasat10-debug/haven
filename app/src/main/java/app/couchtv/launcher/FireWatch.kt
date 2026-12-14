@@ -3,7 +3,6 @@ package app.couchtv.launcher
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,7 +23,6 @@ import android.view.accessibility.AccessibilityEvent
  * come on screen and puts couch-tv back on top. On a Xiaomi TV it also catches the Home and Mi
  * keys as they are pressed; the window watch stays the fallback when the TV still starts its home.
  *
- * - Fire TV: Amazon's TVs start Amazon's launcher from the Home key by name.
  * - Google TV and Android TV: the Google home outranks the default-home setting.
  * - Bell's Streamer (Android TV 12): Bell's Fibe TV app is the box's only real home (issue #168).
  *
@@ -44,8 +42,6 @@ class FireWatch : AccessibilityService() {
     private var wakeMask: WakeMask? = null
     /** True while the latest window change this service saw was the TV's own home (events only, no screen reading). */
     private var stockInFront = false
-    /** That home is Amazon's: see [moveToFront]. */
-    private var amazonInFront = false
     private var recheckPending = false
     /** When (elapsedRealtime) the TV's own home last came forward, couch-tv's own window last did, and any other app's last did. 0 = never. */
     private var stockAt = 0L
@@ -81,12 +77,12 @@ class FireWatch : AccessibilityService() {
         // never seen (issue #44: Amazon's home sat on screen about 30 s at boot). The service has no
         // permission to read windows (that would be reading the screen), so it goes by the clock
         // instead: bound in the first minutes after a restart, nothing but the TV's own home can be
-        // in front, so couch-tv goes on top once. Fire OS, and TCL Google TVs (issue #94): TCL's own
+        // in front, so couch-tv goes on top once. TCL Google TVs (issue #94): TCL's own
         // boot controller opens the Google home at power on before this service is bound, so its
         // window event is never seen, and a Home press then changes nothing (the Google home is
         // already in front). Other Google TVs are left alone: one can start on an HDMI input or
         // live TV, and that must never be covered.
-        if ((android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true) || WakeMask.isTcl()) &&
+        if (WakeMask.isTcl() &&
             SystemClock.elapsedRealtime() < BOOT_WINDOW_MS && !CrashGuard.standingAside(this) && WakeReturn.enabled(this)) {
             Log.i("couchtv.firewatch", "bound just after a restart: putting couch-tv in front")
             runCatching { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(WakeRules.EXTRA_OWN_OPEN, true)) }
@@ -134,7 +130,6 @@ class FireWatch : AccessibilityService() {
         WakeReturn.seen(this, pkg)
         wakeMask?.windowChanged(pkg, cls)
         stockInFront = isStockHome(pkg, cls) &&
-            !(pkg == AMAZON_HOME && settingsAllowed()) &&
             !(pkg == BELL_FIBE_HOME && fibeOpenedOnPurpose)
         // Kept for the re-check (#175): a window event from an app that is closing arrives after the
         // TV's home has come forward, and must not hide that the home is what is in front.
@@ -142,7 +137,6 @@ class FireWatch : AccessibilityService() {
         if (stockInFront) stockAt = now
         else if (pkg == packageName) ownAt = now
         else if (pkg != null) otherAt = now
-        amazonInFront = stockInFront && e.packageName?.toString() == AMAZON_HOME
         if (!stockInFront) return
         if (CrashGuard.standingAside(this)) return
         // "Open Couch TV when the TV comes on" is Off: the TV's own home coming up right after a wake is the TV waking, not a Home press
@@ -165,7 +159,7 @@ class FireWatch : AccessibilityService() {
         last = System.currentTimeMillis()
         // Android 9 and older hold activity starts for 5 s after a Home press on every TV, not only
         // Fire TV (seen on a Xiaomi MiTV-AXSO2: a second press in that time left the Google home up).
-        if ((amazonInFront || Build.VERSION.SDK_INT <= 29) && moveToFront()) {
+        if (Build.VERSION.SDK_INT <= 29 && moveToFront()) {
             // Android 10 only (issue #202): the move can be refused quietly by background start limits,
             // so look again shortly and fall back to the normal start if the home is still not in front.
             if (Build.VERSION.SDK_INT == 29) handler.postDelayed({
@@ -265,26 +259,6 @@ class FireWatch : AccessibilityService() {
                 .any { it == "${c.packageName}/${FireWatch::class.java.name}" || it == "${c.packageName}/.FireWatch" }
         }.getOrDefault(false)
 
-        /** What the computer's `watch_back` message is answered with: "declined" (the person turned it off), "on" (listed), or "off" (could not be put back here). */
-        fun watchBackAnswer(declined: Boolean, listedAfter: Boolean, connected: Boolean): String = when { declined -> "declined"; listedAfter && connected -> "on"; else -> "off" }
-
-        /**
-         * Couch TV Setup's Helper found the watch missing (Android takes it out of the list when the app is force stopped) and asks
-         * for it back through SetupLink, which also starts a stopped app with no screen. Never against the person's own off.
-         */
-        fun watchBack(c: Context): String {   // blocks about 6 s at most (a foreground broadcast has 10 s, cold start included): call it from a worker thread (SetupLink's goAsync)
-            if (declined(c)) return watchBackAnswer(true, false, false)
-            ensure(c)
-            var bound = waitConnected(3_000)
-            // listed but not bound (a stopped app): take it out and put it back once (2 s), then look again; not bound by about 6 s in total is "off"
-            if (!bound && listed(c)) { rebindNow(c); bound = waitConnected(1_000) }
-            return watchBackAnswer(false, listed(c), connected)
-        }
-        private fun waitConnected(ms: Long): Boolean {
-            val end = System.nanoTime() + ms * 1_000_000L   // real time, not the device clock
-            while (!connected && System.nanoTime() < end) Thread.sleep(150)
-            return connected
-        }
         private const val FRONT_CHECK_MS = 800L   // Android 10: how long to wait before checking the move worked
         private const val DEBOUNCE_MS = 1200L   // one jump per press, not one per event
         private const val BOOT_WINDOW_MS = 2 * 60_000L
@@ -336,7 +310,6 @@ class FireWatch : AccessibilityService() {
         /** How soon after the TV's home an event from another app still counts as that app closing (#175 logged about 1.2 s). */
         private const val CLOSING_SETTLE_MS = 2_000L
 
-        const val AMAZON_HOME = "com.amazon.tv.launcher"
         // MiTV-MOOQ1's Mi-logo key reports BUTTON_5 with this scan code, not KEYCODE_HOME.
         private const val XIAOMI_MI_SCAN = 580
         private fun isXiaomi() = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
@@ -358,21 +331,6 @@ class FireWatch : AccessibilityService() {
         /** Bell's Fibe TV app (Bell Streamer, Canada): its MainTvActivity is the box's HOME, and also its live TV. */
         const val BELL_FIBE_HOME = "com.quickplay.android.bellmediaplayer"
         private const val BELL_FIBE_ACTIVITY = "ca.bell.fiberemote.tv.MainTvActivity"
-        /** Fire OS's own Settings screen, opened by name (see [amazonSettings]). */
-        const val AMAZON_SETTINGS = "$AMAZON_HOME.ui.MainSettingsActivity"
-        /** Fire OS's Settings app package (the plain Settings action goes through it too). */
-        const val AMAZON_SETTINGS_PKG = "com.amazon.tv.settings"
-        private const val SETTINGS_GRACE_MS = 8_000L
-        @Volatile private var settingsUntil = 0L
-
-        /**
-         * couch-tv just opened the TV's Settings itself (issue #123): for a few seconds Amazon's home
-         * coming forward is Settings being drawn, not a Home press, so the watch leaves it alone.
-         * Only Amazon's own windows are spared; the Google homes and a real Home press later are not.
-         */
-        fun allowSettingsNow() { settingsUntil = SystemClock.elapsedRealtime() + SETTINGS_GRACE_MS }
-        fun settingsAllowed(): Boolean = SystemClock.elapsedRealtime() < settingsUntil
-
         private const val FIBE_GRACE_MS = 5_000L
         @Volatile private var fibeOpenedOnPurpose = false
         @Volatile private var fibeSince = 0L
@@ -385,7 +343,7 @@ class FireWatch : AccessibilityService() {
          */
         fun fibeOpenedNow() { fibeSince = SystemClock.elapsedRealtime(); fibeOpenedOnPurpose = true }
         private fun fibeInGrace(): Boolean = SystemClock.elapsedRealtime() - fibeSince < FIBE_GRACE_MS
-        private val STOCK_HOMES = listOf(AMAZON_HOME, GOOGLE_TV_HOME, ANDROID_TV_HOME, BELL_FIBE_HOME)
+        private val STOCK_HOMES = listOf(GOOGLE_TV_HOME, ANDROID_TV_HOME, BELL_FIBE_HOME)
 
         /** Stock activities that the TV itself lists as a HOME screen (read when the service binds). */
         @Volatile var homeClasses: Set<String> = emptySet()
@@ -403,30 +361,15 @@ class FireWatch : AccessibilityService() {
         }.getOrDefault(emptySet())
 
         /**
-         * The TV's own home screen, not its other screens. Amazon's launcher package also holds
-         * Fire OS's Settings screens, and the Google TV home package holds profile, account and
-         * setup screens: only the home itself is replaced.
+         * The TV's own home screen, not its other screens. The Google TV home package holds profile,
+         * account and setup screens: only the home itself is replaced.
          */
         fun isStockHome(pkg: String?, cls: String?, homes: Set<String> = homeClasses): Boolean = when (pkg) {
-            AMAZON_HOME -> cls == "$AMAZON_HOME.ui.HomeActivity_vNext" || cls == "$AMAZON_HOME.ui.HomeActivity" || (cls != null && cls in homes)
             GOOGLE_TV_HOME -> cls == "$GOOGLE_TV_HOME.home.HomeActivity" || cls == "$GOOGLE_TV_HOME.home.VanillaModeHomeActivity" || (cls != null && cls in homes)
             ANDROID_TV_HOME -> cls == "$ANDROID_TV_HOME.MainActivity" || (cls != null && cls in homes)
             // Fibe's other screens (players, settings) are not its home: only the HOME activity is replaced.
             BELL_FIBE_HOME -> cls == BELL_FIBE_ACTIVITY || (cls != null && cls in homes)
             else -> false
-        }
-
-        /**
-         * The TV's Settings, as an intent that does not go through Amazon's home. On Fire OS the plain
-         * Settings action goes through Amazon's home on its way there (`HomeActivity_vNext` draws the
-         * Settings panel inside itself), so [isStockHome] cannot tell it from a Home press and the
-         * Home button watch puts couch-tv straight back (issue #75, the same as #5 in the on-TV app).
-         * Fire OS's own Settings screen, started by name, stays on screen. Null on any other TV,
-         * which keeps the plain Settings action.
-         */
-        fun amazonSettings(pm: PackageManager): Intent? {
-            val i = Intent().setComponent(ComponentName(AMAZON_HOME, AMAZON_SETTINGS))
-            return if (runCatching { pm.getPackageInfo(AMAZON_HOME, 0) }.isSuccess && pm.resolveActivity(i, 0) != null) i else null
         }
 
         /** Puts the watcher back on, only where a computer granted secure settings and the TV has a stock home. */

@@ -18,7 +18,6 @@
     <string name="shabbat_havdalah">Havdalah %1$s</string>
     <string name="sleep_off">Off</string>
     <string name="sleep_minutes">%1$d minutes</string>
-    <string name="web_loading">Loading</string>
 
     <!-- native settings (11 Dec) -->
     <string name="set_title">Settings</string>
@@ -37,7 +36,6 @@
     <string name="set_clock">Clock</string>
     <string name="set_clock_24">24 hours</string>
     <string name="set_clock_12">12 hours</string>
-    <string name="set_place">Place</string>
     <string name="set_place_none">Not set</string>
     <string name="set_units">Degrees</string>
     <string name="set_celsius">Celsius</string>
@@ -50,7 +48,6 @@
     <string name="set_shabbat_look">Shabbat look</string>
     <string name="set_on">On</string>
     <string name="set_off">Off</string>
-    <string name="set_people_edit">Edit from your phone</string>
     <string name="set_wake">Open Couch TV when the TV comes on</string>
     <string name="set_updates">Check for updates</string>
     <string name="set_quality">Video quality</string>
@@ -67,10 +64,6 @@
     <string name="set_update_net">Not reaching GitHub</string>
     <string name="set_update_failed">Not installed. Nothing changed</string>
     <string name="set_updates_auto">Tell me about new versions</string>
-    <string name="set_phone">Set up from your phone</string>
     <string name="set_android">Android settings</string>
-    <string name="set_help">Help and reset</string>
-    <string name="set_designs">Designs</string>
-    <string name="set_advanced">Advanced (old screen)</string>
     <string name="set_version">Version</string>
 </resources>

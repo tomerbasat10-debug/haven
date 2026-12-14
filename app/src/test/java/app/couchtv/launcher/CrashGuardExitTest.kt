@@ -50,10 +50,10 @@ class CrashGuardExitTest {
         assertFalse(CrashGuard.standingAside(c))
     }
 
-    /** Memory kills throw nothing, so they never reach native_crashes: the native home stays on, not the web home. */
-    @Test fun killedForMemoryTwiceKeepsTheNativeHome() {
+    /** Memory kills are not crashes: the home stays, it never stands aside for the TV's own home. */
+    @Test fun killedForMemoryTwiceDoesNotStandAside() {
         twoUnsettledStarts(ApplicationExitInfo.REASON_LOW_MEMORY)
-        assertFalse(CrashGuard.nativeFailed(c))
+        assertFalse(CrashGuard.standingAside(c))
     }
 
     @Test fun forceStoppedTwiceIsNotACrash() {

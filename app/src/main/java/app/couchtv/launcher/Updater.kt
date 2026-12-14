@@ -13,8 +13,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.webkit.JavascriptInterface
-import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -55,7 +53,6 @@ object Updater {
     private const val WEEK_MS = 7 * 24 * 60 * 60 * 1000L
     private const val RETRY_MS = 60 * 60 * 1000L   // a weekly check that failed (no Wi-Fi yet) tries again an hour later
     private const val RESULT = "app.couchtv.launcher.UPDATE_RESULT"
-    private const val OFFLINE_HOST = "home.tvos.invalid"   // the launcher's own copy of the page
     private val REPO = Regex("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
     private val SHA256 = Regex("[0-9a-f]{64}")
 
@@ -70,9 +67,6 @@ object Updater {
     // Android's "update this app?" screen was shown and has not answered yet
     @Volatile private var asking = false
 
-    /** Called on the main thread with the new state (JSON) whenever it changes. Set by Page. */
-    @Volatile var listener: ((String) -> Unit)? = null
-
     /** The native Home settings (home.SettingsPanel) while it is open: redraws Updates when the state changes. */
     @Volatile var nativeListener: ((String) -> Unit)? = null
 
@@ -84,7 +78,7 @@ object Updater {
     fun newer(a: String, b: String): Boolean = ReleaseChannel.newer(a, b)
     private fun beta(): Boolean = BuildConfig.UPDATE_CHANNEL == "beta"
 
-    /** Everything the page shows in Home settings, Updates. */
+    /** Everything Home settings, Updates shows. */
     fun state(ctx: Context): String {
         val s = store(ctx)
         val latest = s.getString("latest", "") ?: ""
@@ -112,7 +106,7 @@ object Updater {
 
     private fun changed(ctx: Context) {
         val json = state(ctx)
-        main.post { listener?.invoke(json); nativeListener?.invoke(json) }
+        main.post { nativeListener?.invoke(json) }
     }
 
     fun setAuto(ctx: Context, on: Boolean) {
@@ -226,7 +220,7 @@ object Updater {
         val pm = app.packageManager
         if (!canInstall(app)) {
             // Android's "install unknown apps" switch for this app, where the TV has that screen.
-            // Either way the page says where it is, and to press Update again afterwards.
+            // Either way Home settings says where it is, and to press Update again afterwards.
             error = "allow"
             changed(app)
             val i = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + app.packageName))
@@ -432,39 +426,6 @@ object Updater {
                 else -> finish(c, "failed")
             }
             File(c.cacheDir, "update").deleteRecursively()
-        }
-    }
-
-    // ---------------------------------------------------------------- the page
-
-    /**
-     * window.TVUP: what the home page may ask. Only the page the launcher itself loaded (its own
-     * copy, or the bridge it found) can start a check or an update.
-     */
-    class Page(ctx: Context, private val web: WebView) {
-        private val app = ctx.applicationContext
-
-        init {
-            listener = { json -> try { web.evaluateJavascript("window.tv && tv.update && tv.update($json)", null) } catch (e: Exception) {} }
-        }
-
-        @JavascriptInterface
-        fun state(): String = Updater.state(app)
-
-        @JavascriptInterface
-        fun check() { main.post { if (trusted(web.url)) Updater.check(app, true) } }
-
-        @JavascriptInterface
-        fun install() { main.post { if (trusted(web.url)) Updater.install(app) } }
-
-        @JavascriptInterface
-        fun auto(on: Boolean) { main.post { if (trusted(web.url)) setAuto(app, on) } }
-
-        private fun trusted(url: String?): Boolean {
-            if (url == null) return false
-            if (url.startsWith("http://$OFFLINE_HOST/")) return true
-            val bridge = app.getSharedPreferences("home", Context.MODE_PRIVATE).getString("bridge", null) ?: return false
-            return url.startsWith("$bridge/")
         }
     }
 }

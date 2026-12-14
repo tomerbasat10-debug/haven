@@ -28,7 +28,6 @@ interface SettingsEnv {
     /** Updater.install: download the offered version, check it, and hand it to Android's installer. */
     fun installUpdate()
     fun setUpdatesAuto(on: Boolean)
-    fun openWeb(screen: String)
     fun openAndroidSettings(): Boolean
     fun version(): String
     fun changed()
@@ -99,7 +98,6 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
                 Row("lighter", Kind.TOGGLE, s(R.string.set_lighter), h.lighterChosen?.let { onOff(it) } ?: s(R.string.set_auto)),
             )
             Topic.WEATHER -> listOf(
-                Row("place", Kind.LINK, s(R.string.set_place), placeName(h)),
                 Row("units", Kind.TOGGLE, s(R.string.set_units), s(if (h.fahrenheit) R.string.set_fahrenheit else R.string.set_celsius)),
             )
             Topic.APPS -> listOf(
@@ -111,7 +109,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
                 Row("shabbat_mode", Kind.TOGGLE, s(R.string.set_shabbat_mode), onOff(h.shabbat)),
                 Row("shabbat_look", Kind.TOGGLE, s(R.string.set_shabbat_look), onOff(h.shabbatLook)),
             )
-            Topic.PEOPLE -> HomeSettings.people(c).map { Row("p:$it", Kind.INFO, it) } + Row("edit", Kind.LINK, s(R.string.set_people_edit))
+            Topic.PEOPLE -> HomeSettings.people(c).map { Row("p:$it", Kind.INFO, it) }
             Topic.LANGUAGE -> sub("lang")
             Topic.TV -> {
                 val u = upd()
@@ -119,11 +117,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
                     Row("wake", Kind.TOGGLE, s(R.string.set_wake), onOff(env.wakeOn())),
                     updatesRow(u),
                     Row("updates_auto", Kind.TOGGLE, s(R.string.set_updates_auto), onOff(u.optBoolean("auto"))),
-                    Row("phone", Kind.LINK, s(R.string.set_phone)),
                     Row("android", Kind.ACTION, s(R.string.set_android)),
-                    Row("help", Kind.LINK, s(R.string.set_help)),
-                    Row("designs", Kind.LINK, s(R.string.set_designs)),
-                    Row("advanced", Kind.LINK, s(R.string.set_advanced)),
                     Row("version", Kind.INFO, s(R.string.set_version), env.version()),
                 )
             }
@@ -178,7 +172,6 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
             }
             "updates_auto" -> { env.setUpdatesAuto(!upd().optBoolean("auto")); Nav.Stay }
             "android" -> { env.openAndroidSettings(); Nav.Stay }
-            "place", "edit", "phone", "help", "designs", "advanced" -> { env.openWeb("settings"); Nav.Close }
             else -> Nav.Stay
         }
     }

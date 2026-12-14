@@ -31,7 +31,6 @@ class SettingsModelTest {
         override fun checkUpdates() { calls.add("check") }
         override fun installUpdate() { calls.add("install") }
         override fun setUpdatesAuto(on: Boolean) { calls.add("auto:$on") }
-        override fun openWeb(screen: String) { calls.add("web:$screen") }
         override fun openAndroidSettings(): Boolean { calls.add("android"); return true }
         override fun version() = "0.13.33"
         override fun changed() { calls.add("changed") }
@@ -53,6 +52,12 @@ class SettingsModelTest {
         .putString("tvhome.settings", """{"s":$s,"updated":1,"pending":false}""").commit()
 
     private fun stored(): JSONObject = JSONObject(ctx.getSharedPreferences("page", Context.MODE_PRIVATE).getString("tvhome.settings", null)!!).getJSONObject("s")
+
+    @Test fun noRowLeadsToTheWeb() {
+        val model = model()
+        val ids = (model.root() + Topic.values().flatMap { model.page(it) } + listOf("quick", "lang", "background", "hidden").flatMap { model.sub(it) }).map { it.id }
+        assertTrue(ids.none { it in setOf("place", "edit", "phone", "help", "designs", "advanced") })
+    }
 
     @Test fun rootHasEightTopicsInOrder() {
         val root = model().root()
@@ -119,11 +124,10 @@ class SettingsModelTest {
         assertEquals("שפה", m.root().first { it.id == "language" }.label)
     }
 
-    @Test fun wakeUpdatesAndLinksUseEnv() {
+    @Test fun wakeUpdatesAndAndroidSettingsUseEnv() {
         val m = model()
         m.press("wake"); m.press("updates"); m.press("updates_auto"); m.press("android")
-        assertEquals(Nav.Close, m.press("advanced"))
-        assertEquals(listOf("wake:false", "check", "auto:true", "android", "web:settings"), env.calls.filter { it != "changed" })
+        assertEquals(listOf("wake:false", "check", "auto:true", "android"), env.calls.filter { it != "changed" })
     }
 
     @Test fun anOfferedVersionIsInstalledFromTheRow() {
@@ -185,8 +189,8 @@ class SettingsModelTest {
     @Test fun pagesHaveTheirRows() {
         val m = model()
         assertEquals(listOf("background", "quality", "clock", "lighter"), m.page(Topic.LOOK).map { it.id })
-        assertEquals(listOf("place", "units"), m.page(Topic.WEATHER).map { it.id })
+        assertEquals(listOf("units"), m.page(Topic.WEATHER).map { it.id })
         assertEquals(listOf("hidden", "howto"), m.page(Topic.APPS).map { it.id })
-        assertEquals(listOf("wake", "updates", "updates_auto", "phone", "android", "help", "designs", "advanced", "version"), m.page(Topic.TV).map { it.id })
+        assertEquals(listOf("wake", "updates", "updates_auto", "android", "version"), m.page(Topic.TV).map { it.id })
     }
 }

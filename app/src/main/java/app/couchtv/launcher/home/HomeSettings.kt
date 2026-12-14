@@ -130,7 +130,7 @@ data class HomeSettings(
         fun dockOrder(c: Context): List<String> =
             runCatching { strings(pageObj(c, "tvhome.order.tv")?.optJSONArray("packages")) }.getOrDefault(emptyList())
 
-        /** MainActivity.alone(): no bridge saved by apply.sh and none built in (option A). */
+        /** No bridge saved by apply.sh and none built in (option A). */
         private fun isAlone(c: Context): Boolean = runCatching {
             c.getSharedPreferences(HOME, Context.MODE_PRIVATE).getString("bridge", null) == null &&
                 app.couchtv.launcher.BuildConfig.BRIDGES.isEmpty()
