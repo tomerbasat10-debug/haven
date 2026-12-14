@@ -244,7 +244,7 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         val tails = ArrayList<ImageView>()
         val tail = when {
             r.kind == Kind.OPTION -> if (r.checked) R.drawable.ic_set_check else 0
-            r.kind in setOf(Kind.TOPIC, Kind.CHOICE, Kind.CHECK, Kind.LINK) -> R.drawable.ic_set_chevron
+            r.kind in setOf(Kind.TOPIC, Kind.CHOICE, Kind.CHECK) -> R.drawable.ic_set_chevron
             else -> 0
         }
         if (tail != 0) {

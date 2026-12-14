@@ -130,18 +130,13 @@ data class HomeSettings(
         fun dockOrder(c: Context): List<String> =
             runCatching { strings(pageObj(c, "tvhome.order.tv")?.optJSONArray("packages")) }.getOrDefault(emptyList())
 
-        /** No bridge saved by apply.sh and none built in (option A). */
-        private fun isAlone(c: Context): Boolean = runCatching {
-            c.getSharedPreferences(HOME, Context.MODE_PRIVATE).getString("bridge", null) == null &&
-                app.couchtv.launcher.BuildConfig.BRIDGES.isEmpty()
-        }.getOrDefault(true)
-
         /**
          * People's names, in the web's precedence (app.js ~1149): config.json's people, unless the list kept on
          * this TV (tvhome.people.list) is pending or there is no bridge (alone). Then tvhome.people.order
-         * reorders them, always when alone, else only while pending (localPeopleOrder).
+         * reorders them, always when alone, else only while pending (localPeopleOrder). With no bridge any more
+         * the app is always alone; [alone] false is the old bridge case, kept for its tests.
          */
-        fun people(c: Context, alone: Boolean = isAlone(c)): List<String> = runCatching {
+        fun people(c: Context, alone: Boolean = true): List<String> = runCatching {
             val kept = pageObj(c, "tvhome.people.list")
             val keptArr = kept?.optJSONArray("people")
             val arr = if (keptArr != null && (kept.optBoolean("pending", false) || alone)) keptArr

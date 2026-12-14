@@ -622,7 +622,6 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     private data class Caps(val inputs: Boolean, val screensaver: Boolean)
 
     companion object {
-        /** The web home's clock box: 30% of the screen high, its top at 15%. */
         /** The screensaver clock's box: 40% of the screen high, its top at 14%. */
         const val CLOCK_HEIGHT = 0.235f
         const val CLOCK_TOP = 0.165f

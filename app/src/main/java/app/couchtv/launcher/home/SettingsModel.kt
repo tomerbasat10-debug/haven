@@ -7,7 +7,7 @@ import org.json.JSONObject
 enum class Topic { LOOK, WEATHER, APPS, QUICK, SHABBAT, PEOPLE, LANGUAGE, TV }
 
 /** OPTION: a row of a CHOICE or CHECK list (its id is the option's id). */
-enum class Kind { TOPIC, TOGGLE, CHOICE, CHECK, ACTION, LINK, INFO, OPTION }
+enum class Kind { TOPIC, TOGGLE, CHOICE, CHECK, ACTION, INFO, OPTION }
 
 data class Row(val id: String, val kind: Kind, val label: String, val value: String = "", val checked: Boolean = false, val topic: Topic? = null)
 

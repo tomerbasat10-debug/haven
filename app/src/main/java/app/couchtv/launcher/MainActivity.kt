@@ -48,9 +48,9 @@ class MainActivity : Activity() {
 
     /**
      * `home.render_height` (config.json): draw the home this many pixels high in its own hardware layer and
-     * scale that layer up to the screen. A weak GPU (a MediaTek projector's Mali-G52) cannot composite a
-     * 1080p web home at 60 fps but did at 720p. (FLAG_SCALED does nothing useful on Android 11: it only makes
-     * a smaller window.) The density is lowered by the same factor, so the page still lays out on the same
+     * scale that layer up to the screen. A weak GPU (a MediaTek projector's Mali-G52) could not composite a
+     * full 1080p home at 60 fps but did at 720p. (FLAG_SCALED does nothing useful on Android 11: it only makes
+     * a smaller window.) The density is lowered by the same factor, so the home still lays out on the same
      * dp canvas and only the pixels behind it are fewer. 0 or missing: the screen's own size.
      */
     private fun renderHeight(base: Context): Int = runCatching {

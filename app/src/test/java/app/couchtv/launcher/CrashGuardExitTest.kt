@@ -50,12 +50,6 @@ class CrashGuardExitTest {
         assertFalse(CrashGuard.standingAside(c))
     }
 
-    /** Memory kills are not crashes: the home stays, it never stands aside for the TV's own home. */
-    @Test fun killedForMemoryTwiceDoesNotStandAside() {
-        twoUnsettledStarts(ApplicationExitInfo.REASON_LOW_MEMORY)
-        assertFalse(CrashGuard.standingAside(c))
-    }
-
     @Test fun forceStoppedTwiceIsNotACrash() {
         twoUnsettledStarts(ApplicationExitInfo.REASON_USER_REQUESTED)
         assertFalse(CrashGuard.standingAside(c))

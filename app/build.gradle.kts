@@ -24,12 +24,6 @@ android {
         targetSdk = 34
         versionCode = 55
         versionName = "0.13.33.7"
-        // Where the bridge might be: ./gradlew assembleRelease -PbridgeUrls=http://my-computer.local:5400
-        // (comma separated, more than one is fine). The last one that answered is remembered on the TV.
-        // Without it, apply.sh tells the app the address when it installs (the "bridge" extra), and
-        // with no address at all (option A) the copy of the home built into the app is the home.
-        val urls = (project.findProperty("bridgeUrls") as String? ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        buildConfigField("String[]", "BRIDGES", "{" + urls.joinToString(", ") { "\"" + it + "\"" } + "}")
         // Whose GitHub releases Home settings, Updates offers: -PupdateRepo=owner/name for a fork
         // with releases of its own, -PupdateRepo= (empty) for none. Updater.kt checks the format.
         val updateRepo = (project.findProperty("updateRepo") as String? ?: "tomerbasat10-debug/couch-tv").trim()
@@ -103,6 +97,6 @@ dependencies {
     // The real org.json for the plain JUnit tests: android.jar only
     // has empty stand ins for it off a TV (public domain licence, test only, not in the app)
     testImplementation("org.json:json:20240303")
-    // SetupLinkTest, FireWatchDeclinedTest: Android's own classes on a computer (MIT), the same version as the on-TV app's tests
+    // The Robolectric tests (CrashGuardExitTest, WatchLinkTest, the home's views): Android's own classes on a computer (MIT)
     testImplementation("org.robolectric:robolectric:4.14.1")
 }

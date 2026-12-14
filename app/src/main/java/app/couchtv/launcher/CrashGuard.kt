@@ -93,19 +93,33 @@ object CrashGuard {
         val homes = runCatching {
             c.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
         }.getOrDefault(emptyList())
-            .map { it.activityInfo }
-            .filter { it.packageName != c.packageName && !it.name.endsWith("FallbackHome") &&
-                !it.name.endsWith("RecoveryActivity") && !it.name.endsWith("ResolverActivity") }
-        val pick = homes.firstOrNull { it.packageName == FireWatch.GOOGLE_TV_HOME }
-            ?: homes.firstOrNull { it.packageName == FireWatch.ANDROID_TV_HOME }
-            ?: homes.firstOrNull()
+            .map { it.activityInfo.packageName to it.activityInfo.name }
+        val (pkg, cls) = pickStockHome(homes, c.packageName)
             ?: run { Log.w("couchtv.guard", "couch-tv keeps crashing, but the TV has no other home to hand over to"); return false }
         return runCatching {
             c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                .setClassName(pick.packageName, pick.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            Log.w("couchtv.guard", "couch-tv crashed twice lately: the TV's own home (${pick.packageName}) is on screen for a few minutes")
+                .setClassName(pkg, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Log.w("couchtv.guard", "couch-tv crashed twice lately: the TV's own home ($pkg) is on screen for a few minutes")
             true
         }.getOrDefault(false)
+    }
+
+    /** couch-tv, which can be installed beside this app with a guard of its own: never the home to stand aside for. */
+    private const val COUCH_TV = "app.couchtv.launcher"
+
+    /**
+     * Which of the TV's homes ([candidates]: package and class) to hand the screen to: Google TV's, else Android TV's,
+     * else any other. Never this app ([self]), never couch-tv, never Android's stand-ins (FallbackHome while the TV
+     * starts, recovery, the chooser). Null when none is left.
+     */
+    internal fun pickStockHome(candidates: List<Pair<String, String>>, self: String): Pair<String, String>? {
+        val homes = candidates.filter { (pkg, cls) ->
+            pkg != self && pkg != COUCH_TV && !cls.endsWith("FallbackHome") &&
+                !cls.endsWith("RecoveryActivity") && !cls.endsWith("ResolverActivity")
+        }
+        return homes.firstOrNull { it.first == FireWatch.GOOGLE_TV_HOME }
+            ?: homes.firstOrNull { it.first == FireWatch.ANDROID_TV_HOME }
+            ?: homes.firstOrNull()
     }
 
     /** How a process of this app ended, per Android: when (wall clock), why, its status (the signal), its name. */
