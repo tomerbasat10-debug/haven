@@ -7,8 +7,8 @@ package app.haven.tv
  * The one safe rule (owner, 4 Dec 2026): never cover an HDMI input or live TV at power on. Haven opens
  * itself at a wake or a restart only when Haven, or the TV's own home, was in front when the TV went off,
  * and only when the TV's own home is positively what is in front now. When nothing says what is in front
- * (UNKNOWN: no usage access and no watch event), Haven stays out of the way; the computer route (Setup's
- * Helper) covers those TVs. Google's own home is never switched off.
+ * (UNKNOWN: no usage access and no watch event), Haven stays out of the way; the Fix it card's steps (the Home
+ * button watch, Usage access) are what let those TVs see. Google's own home is never switched off.
  *
  * The same rules are in the on-TV app (dev.couchtv.ontv.WakeRules); keep the two in step.
  */
@@ -84,8 +84,8 @@ object WakeRules {
         enabled && wentOff == Front.OURS && now == Front.UNKNOWN && !usage && !watch
 
     /**
-     * N4 (4 Dec review): with this app and the on-TV Couch TV app on one TV, only the one that holds the home role, or is the configured
-     * home, opens at a wake. [otherInstalled]: the on-TV Couch TV app is on this TV. [iHoldHome] / [otherHoldsHome]:
+     * N4 (4 Dec review): with this app and the on-TV app on one TV, only the one that holds the home role, or is the configured
+     * home, opens at a wake. [otherInstalled]: the on-TV app is on this TV. [iHoldHome] / [otherHoldsHome]:
      * which one Android's home role (or the Home key) goes to. [iAmConfiguredHome]: neither holds it, and this app
      * is the one set up as the home.
      */
@@ -97,8 +97,8 @@ object WakeRules {
     }
 
     /**
-     * The computer (Couch TV Setup's Helper, the bridge) reads this Settings.Global key and does nothing at switch on when it is "0".
-     * Written when the person changes "Open Haven when the TV comes on" and once at app start. With the on-TV Couch TV app on the TV too
+     * "Open Haven when the TV comes on" as a Settings.Global key, "1" or "0", for a tool off the TV (an ADB script) to read;
+     * nothing in Haven reads it. Written when the person changes the switch and once at app start. With the on-TV app on the TV too
      * only the one that holds the home writes it ([ownsWake]); null means write nothing. Same text in both apps: keep them in step.
      */
     const val OPEN_ON_SWITCH_ON_KEY = "haven_open_on_switch_on"
@@ -256,8 +256,6 @@ object WakeRules {
     /** The Fix it card: a heading and one step per line. Plain words, Australian spelling, sentence case, no dashes. */
     class FixPlan(val title: String, val lines: List<String>)
 
-    const val COMPUTER_LINE = "Couch TV Setup on a computer that stays on opens Couch TV every time the TV turns on."
-
     fun fixPlan(b: Brand, m: Means): FixPlan {
         val lines = ArrayList<String>()
         val title = "Let's make Haven open every time"
@@ -276,96 +274,26 @@ object WakeRules {
         // the Play build has neither permission, and a TV without the screen has no path to it
         if (!m.play && !m.overlay && m.sdk > 28 && m.overlayScreen) { n++; lines.add("Step $n. Turn on Display over other apps: $PATH_OVERLAY") }
         if (!m.play && !m.usage && m.usageScreen) { n++; lines.add("Step $n. " + (if (m.watch) "Optional, so Haven can see what was open: " else "Turn on Usage access, so Haven can see what was open: ") + PATH_USAGE) }
-        // always: with every permission on, this is still the sure way (and the Power on step above is what is left to check)
-        lines.add(COMPUTER_LINE)
+        // no step this TV can take (every permission on and no Power on menu): say so, never only a title and a note
+        if (n == 0) lines.add(NOTHING_POSSIBLE)
         if (b == Brand.GOOGLE || b == Brand.FIRE) lines.add("Google's or Amazon's own home may show for a moment first. Haven then comes back on top.")
-        if (lines.isEmpty()) lines.add(NOTHING_POSSIBLE)
         return FixPlan(title, lines)
     }
 
     /** Step 1's plain "When you switch the TV on" line, matching what this TV will really do. */
-    const val PLAY_SWITCH_ON = "When you switch the TV on: your TV's own home shows first. " + COMPUTER_LINE
+    const val PLAY_SWITCH_ON = "When you switch the TV on: your TV's own home shows first. Open Haven from your apps."
     fun switchOnLine(m: Means, googleTv: Boolean, enabled: Boolean = true): String = when {
         m.play -> PLAY_SWITCH_ON
         !enabled -> "When you switch the TV on: Haven stays out of the way. Open it from your apps."
         m.canOpen -> "When you switch the TV on: Haven opens again if it was open when the TV went off. If the TV starts on an input or live TV, Haven stays out of the way."
         m.watchBuild -> "When you switch the TV on: " + (if (googleTv) "Google TV" else "your TV's own home") + " shows first. Turn on Home button watch (" + PATH_WATCH.trimEnd('.') + ") and Haven comes on by itself."
-        else -> "When you switch the TV on: " + (if (googleTv) "Google TV" else "your TV's own home") + " shows first. " + COMPUTER_LINE
+        else -> "When you switch the TV on: " + (if (googleTv) "Google TV" else "your TV's own home") + " shows first. Open Haven from your apps."
     }
 
     /** Step 1's walk through for the Home button watch, a normal step on every TV that has it in this APK. Null when it is on already or this APK has none. */
     fun watchStepLine(m: Means): String? =
         if (m.watchBuild && !m.watch && m.accessScreen) "Turn on Home button watch: $PATH_WATCH" else null
 
-    // ------------------------------------------------------------------------- "Fix it for me" (27 Jan 2027)
-
-    /**
-     * The card's "Fix it for me" button talks to Couch TV Setup's Helper on the computer through three global settings (no network
-     * listener, no discovery). The Helper writes HELPER_KEY (the TV's own clock, seconds) every 30 s while it is looking after this TV;
-     * the card writes REQUEST_KEY (its time in ms) and the Helper answers in RESULT_KEY as "<request>:<ok|power|failed>".
-     * Same text in the on-TV app and the TV home app: keep the two in step.
-     */
-    const val HELPER_KEY = "haven_helper_seen"
-    const val REQUEST_KEY = "haven_fix_request"
-    const val RESULT_KEY = "haven_fix_result"
-    /** A heartbeat younger than this means a computer is looking after this TV right now (the Helper beats every 30 s). */
-    const val HELPER_FRESH_S = 120L
-    /** The card waits this long for the answer, counted from when the request is written (the repair takes about 10 s, the Helper looks every 5 s, and a TV that dropped its link backs off up to 60 s before it is asked again). */
-    const val FIX_WAIT_MS = 75_000L
-
-    /** [seenSec]: the heartbeat as read, [nowSec]: this TV's clock. A beat a little ahead of the clock still counts; a long way ahead (the clock moved) does not. */
-    fun helperFresh(seenSec: Long?, nowSec: Long): Boolean = seenSec != null && nowSec - seenSec in -10L..HELPER_FRESH_S
-
-    private val SECONDS = Regex("^\\d{9,12}$")
-    fun parseSeen(value: String?): Long? = value?.trim()?.takeIf { SECONDS.matches(it) }?.toLong()
-
-    /**
-     * Show the big "Fix it for me" button? Never when the person switched "Open Haven when the TV comes on" Off or chose Do not
-     * show again, never in the Play build (it does not open at power on), only for the app that holds the home role
-     * ([ownsWake]), only while a computer is looking after the TV ([helperFresh]), and only if this app can write the request ([canWrite]).
-     */
-    fun canOfferFix(helperFresh: Boolean, enabled: Boolean, neverAgain: Boolean, play: Boolean, ownsWake: Boolean, canWrite: Boolean): Boolean =
-        helperFresh && enabled && !neverAgain && !play && ownsWake && canWrite
-
-    /** CHECK: fixed, but this TV's Power on setting could not be read or set, so the person is asked to look at it. */
-    enum class FixCode { OK, POWER, CHECK, FAILED }
-
-    /** The answer for request [id], or null while the answer is not there (or is for another request). */
-    fun parseResult(value: String?, id: String): FixCode? {
-        val v = value?.trim() ?: return null
-        val at = v.indexOf(':')
-        if (at <= 0 || v.substring(0, at) != id) return null
-        return when (v.substring(at + 1)) { "ok" -> FixCode.OK; "power" -> FixCode.POWER; "check" -> FixCode.CHECK; "failed" -> FixCode.FAILED; else -> null }
-    }
-
-    /** A card opened before the computer's heartbeat was written looks again this often, for this long. */
-    const val HELPER_LOOK_EVERY_MS = 3_000L
-    const val HELPER_LOOK_FOR_MS = 60_000L
-
-    /** "Get Couch TV Setup": a QR to the page that puts Couch TV Setup on a computer, beside the steps that need no computer (mockup 6, 5 Dec 2026). */
-    const val GET_SETUP_URL = "https://couchtv.joshuaseage.com/get/"
-    const val GET_SETUP_TITLE = "Get Couch TV Setup"
-    const val GET_SETUP_LINE = "Scan to put it on a computer."
-    /** Step 1 shows the QR only where its "When you switch the TV on" line points at a computer. */
-    fun showsGetSetup(switchOn: String): Boolean = switchOn.contains(COMPUTER_LINE)
-
-    const val FIX_BUTTON = "Fix it for me"
-    const val FIX_LINE = "Your computer will fix this. It takes about 10 seconds."
-    const val FIX_WORKING = "Your computer is fixing it now."
-    const val SHOW_STEPS = "Show me the steps"
-    const val FIX_OK = "Fixed. Haven will open next time."
-    const val FIX_POWER = "Nearly fixed. One setting is left that only the TV can change: Power on behaviour, then Home screen."
-    const val FIX_POWER_GTV = "Nearly fixed. One setting is left that only the TV can change: Power-on behaviour, then Google TV home screen."
-    const val FIX_CHECK = "Fixed. If Haven still does not open, check the TV's Power on setting."
-    const val FIX_CHECK_GTV = "Fixed. If Haven still does not open, check the TV's Power-on behaviour."
-    const val FIX_FAILED = "Your computer could not finish this. The steps are below."
-    const val FIX_SILENT = "Your computer did not answer. Check it is on. The steps are below."
+    /** The Fix it card's button for the Power on step: the TV's own Settings. */
     const val OPEN_SETTINGS = "Open Settings"
-    fun fixWords(code: FixCode?, googleTv: Boolean = false): String = when (code) {
-        FixCode.OK -> FIX_OK
-        FixCode.POWER -> if (googleTv) FIX_POWER_GTV else FIX_POWER
-        FixCode.CHECK -> if (googleTv) FIX_CHECK_GTV else FIX_CHECK
-        FixCode.FAILED -> FIX_FAILED
-        null -> FIX_SILENT
-    }
 }

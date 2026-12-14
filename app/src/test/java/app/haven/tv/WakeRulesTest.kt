@@ -125,11 +125,10 @@ class WakeRulesTest {
             assertTrue(lines.contains(WakeRules.PATH_OVERLAY))
         }
     }
-    @Test fun plainApkPointsToSetupOnAComputer() {
+    @Test fun aBuildWithNoWatchNeverOffersTheWatchStep() {
         val lines = WakeRules.fixPlan(Brand.SONY, means(watchBuild = false)).lines
-        assertTrue(lines.contains(WakeRules.COMPUTER_LINE))
         assertFalse(lines.any { it.contains(WakeRules.PATH_WATCH) })
-        assertTrue(WakeRules.switchOnLine(means(watchBuild = false), true).contains(WakeRules.COMPUTER_LINE))
+        assertTrue(WakeRules.switchOnLine(means(watchBuild = false), true).endsWith("Open Haven from your apps."))
         assertNull(WakeRules.watchStepLine(means(watchBuild = false)))
     }
     @Test fun stepOneWalksThroughTheWatchUntilItIsOn() {
@@ -148,7 +147,7 @@ class WakeRulesTest {
         assertEquals("haven_open_on_switch_on", WakeRules.OPEN_ON_SWITCH_ON_KEY)
         assertEquals("1", WakeRules.openOnSwitchOnValue(enabled = true, ownsWake = true))
         assertEquals("0", WakeRules.openOnSwitchOnValue(enabled = false, ownsWake = true))
-        assertNull("the on-TV Couch TV app holds the home: write nothing", WakeRules.openOnSwitchOnValue(enabled = true, ownsWake = false))
+        assertNull("the on-TV app holds the home: write nothing", WakeRules.openOnSwitchOnValue(enabled = true, ownsWake = false))
         assertNull(WakeRules.openOnSwitchOnValue(enabled = false, ownsWake = false))
     }
     // ---- row 6 (4 Dec review): a screen permission alone never sees the front, so it never opens
@@ -175,7 +174,7 @@ class WakeRulesTest {
             val lines = WakeRules.fixPlan(b, means(play = true)).lines.joinToString("\n")
             assertFalse(lines.contains(WakeRules.PATH_OVERLAY)); assertFalse(lines.contains(WakeRules.PATH_USAGE))
         }
-        assertTrue(WakeRules.switchOnLine(means(play = true, watch = true), true).contains(WakeRules.COMPUTER_LINE)); assertEquals(WakeRules.PLAY_SWITCH_ON, WakeRules.switchOnLine(means(play = true, watch = true), true))
+        assertEquals(WakeRules.PLAY_SWITCH_ON, WakeRules.switchOnLine(means(play = true, watch = true), true))
     }
     @Test fun aPathIsListedOnlyWhereItsSettingsScreenExists() {
         val lines = WakeRules.fixPlan(Brand.OTHER, means(overlayScreen = false, usageScreen = false, accessScreen = false)).lines.joinToString("\n")
@@ -187,10 +186,19 @@ class WakeRulesTest {
         for (b in listOf(Brand.GOOGLE, Brand.SONY, Brand.TCL, Brand.HISENSE)) {
             val lines = WakeRules.fixPlan(b, all).lines
             assertTrue("$b has a Power on step", lines.any { it.contains("Power on behaviour") || it.contains("Power") })
-            assertTrue("$b has the computer line", lines.contains(WakeRules.COMPUTER_LINE))
         }
         assertTrue(WakeRules.fixPlan(Brand.GOOGLE, all).lines.any { it.contains("Set Power on behaviour to Home screen") })
-        for (b in Brand.values()) assertTrue("$b card is never only a title and a note", WakeRules.fixPlan(b, all).lines.contains(WakeRules.COMPUTER_LINE))
+        val note = "Google's or Amazon's own home may show"
+        for (b in Brand.values()) assertTrue("$b card is never only a title and a note", WakeRules.fixPlan(b, all).lines.any { !it.startsWith(note) })
+        // Fire TV with everything on has no step left: the card says so
+        assertEquals(WakeRules.NOTHING_POSSIBLE, WakeRules.fixPlan(Brand.FIRE, all).lines.first())
+    }
+    @Test fun theCardNeverSendsAnyoneToAComputerHelper() {
+        val all = means(overlay = true, watch = true, usage = true)
+        for (b in Brand.values()) for (m in listOf(means(), all, means(watchBuild = false), means(play = true))) {
+            val text = (WakeRules.fixPlan(b, m).lines + WakeRules.switchOnLine(m, true) + WakeRules.switchOnLine(m, false)).joinToString("\n")
+            assertFalse("$b: $text", text.contains("Setup") || text.contains("computer") || text.contains("Couch TV"))
+        }
     }
     @Test fun noMissWhenAHomePressComesAfterARuleThatLeftTheTvAlone() {
         // the rule rightly left an input or an app alone: a Home press 20 s, 2 min or 4 min later is the person, not a miss
@@ -224,7 +232,7 @@ class WakeRulesTest {
         for (now in listOf(Front.INPUT, Front.OTHER, Front.STOCK_HOME, Front.OURS)) assertFalse(WakeRules.wouldOpenIfItCouldSee(Front.OURS, now, true, false, false))
     }
 
-    // ---- N4: with this app and the on-TV Couch TV app on one TV only the one that holds the home reopens
+    // ---- N4: with this app and the on-TV app on one TV only the one that holds the home reopens
     @Test fun onlyTheAppThatHoldsTheHomeOpensAtWake() {
         assertTrue(WakeRules.ownsWake(iHoldHome = false, otherInstalled = false, otherHoldsHome = false, iAmConfiguredHome = false))
         assertTrue(WakeRules.ownsWake(true, true, false, false))
@@ -313,61 +321,6 @@ class WakeRulesTest {
         assertTrue(WakeRules.lookBack(withHandOpen, ago, 0L, me, true)!!.wanted)
     }
 
-    // ---- "Fix it for me" (27 Jan 2027): the heartbeat and the request rules
-    @Test fun aHeartbeatUnderTwoMinutesOldIsFresh() {
-        assertTrue(WakeRules.helperFresh(1_000L, 1_000L))
-        assertTrue(WakeRules.helperFresh(1_000L, 1_000L + 119))
-        assertTrue(WakeRules.helperFresh(1_000L, 1_000L + 120))
-        assertFalse(WakeRules.helperFresh(1_000L, 1_000L + 121))
-    }
-    @Test fun noHeartbeatOrOneFarAheadOfTheClockIsNotFresh() {
-        assertFalse(WakeRules.helperFresh(null, 5_000L))
-        assertTrue(WakeRules.helperFresh(5_005L, 5_000L))     // a few seconds ahead: the clocks are not exact
-        assertFalse(WakeRules.helperFresh(9_000L, 5_000L))    // the TV's clock moved back: not trusted
-    }
-    @Test fun theHeartbeatIsReadOnlyAsSeconds() {
-        assertEquals(1_800_000_000L, WakeRules.parseSeen("1800000000"))
-        assertEquals(1_800_000_000L, WakeRules.parseSeen(" 1800000000\n"))
-        for (bad in listOf(null, "", "null", "abc", "1; reboot", "12", "1800000000000000")) assertNull("$bad", WakeRules.parseSeen(bad))
-    }
-    @Test fun theBigButtonShowsOnlyWhenEveryRuleAllowsIt() {
-        fun offer(fresh: Boolean = true, enabled: Boolean = true, never: Boolean = false, play: Boolean = false, owns: Boolean = true, write: Boolean = true) =
-            WakeRules.canOfferFix(fresh, enabled, never, play, owns, write)
-        assertTrue(offer())
-        assertFalse("no fresh heartbeat", offer(fresh = false))
-        assertFalse("the switch is Off", offer(enabled = false))
-        assertFalse("Do not show again", offer(never = true))
-        assertFalse("Play build", offer(play = true))
-        assertFalse("the on-TV Couch TV app holds the home", offer(owns = false))
-        assertFalse("cannot write the request", offer(write = false))
-    }
-    @Test fun anAnswerCountsOnlyForItsOwnRequest() {
-        assertEquals(WakeRules.FixCode.OK, WakeRules.parseResult("1800000000123:ok", "1800000000123"))
-        assertEquals(WakeRules.FixCode.POWER, WakeRules.parseResult("1800000000123:power", "1800000000123"))
-        assertEquals(WakeRules.FixCode.FAILED, WakeRules.parseResult("1800000000123:failed\n", "1800000000123"))
-        assertEquals(WakeRules.FixCode.CHECK, WakeRules.parseResult("1800000000123:check", "1800000000123"))
-        assertNull(WakeRules.parseResult("1800000000123:working", "1800000000123"))     // claimed, not done yet
-        assertNull(WakeRules.parseResult("1800000000122:ok", "1800000000123"))     // an old answer
-        assertNull(WakeRules.parseResult("1800000000123:maybe", "1800000000123"))
-        assertNull(WakeRules.parseResult("", "1800000000123"))
-        assertNull(WakeRules.parseResult(null, "1800000000123"))
-        assertNull(WakeRules.parseResult(":ok", ""))
-    }
-    @Test fun theFixWordsArePlain() {
-        assertEquals("Fixed. Haven will open next time.", WakeRules.fixWords(WakeRules.FixCode.OK))
-        assertTrue(WakeRules.FIX_FAILED.endsWith("The steps are below."))
-        assertTrue(WakeRules.FIX_SILENT.endsWith("The steps are below."))
-        assertEquals("Fixed. If Haven still does not open, check the TV's Power on setting.", WakeRules.fixWords(WakeRules.FixCode.CHECK))
-        assertEquals(75_000L, WakeRules.FIX_WAIT_MS)
-        assertEquals("Your computer will fix this. It takes about 10 seconds.", WakeRules.FIX_LINE)
-        for (w in listOf(WakeRules.FIX_BUTTON, WakeRules.FIX_LINE, WakeRules.FIX_WORKING, WakeRules.SHOW_STEPS, WakeRules.FIX_OK,
-                         WakeRules.FIX_POWER, WakeRules.FIX_CHECK, WakeRules.FIX_FAILED, WakeRules.FIX_SILENT, WakeRules.OPEN_SETTINGS)) {
-            assertFalse(w, w.contains('–') || w.contains('—'))
-            assertFalse(w, w.contains("Beta") || w.contains("Experimental"))
-        }
-        for (c in listOf(WakeRules.FixCode.OK, WakeRules.FixCode.POWER, WakeRules.FixCode.CHECK, WakeRules.FixCode.FAILED, null)) assertTrue(WakeRules.fixWords(c).isNotEmpty())
-    }
-
     // ---- real TV test 4 Dec 2026 (Toshiba Google TV): who started Haven, in order
     private fun st(at: Long, k: WakeRules.StartKind) = WakeRules.Start(at, k)
     private val OWN = WakeRules.StartKind.OWN
@@ -387,8 +340,6 @@ class WakeRulesTest {
         assertTrue(WakeRules.showCard(1, neverAgain = false, sinceLastCardMs = null))
         assertFalse("never again still wins", WakeRules.showCard(1, neverAgain = true, sinceLastCardMs = null))
         assertFalse("card gap still wins", WakeRules.showCard(2, neverAgain = false, sinceLastCardMs = 60_000))
-        assertTrue("the Fix it for me button shows with a fresh Helper heartbeat", WakeRules.canOfferFix(true, true, false, false, true, true))
-        assertFalse(WakeRules.canOfferFix(false, true, false, false, true, true))
     }
     @Test fun theWatchReopenAtThirtySecondsCameOn() {
         val starts = listOf(st(30_000, OWN), st(70_000, HAND))
@@ -424,8 +375,7 @@ class WakeRulesTest {
         assertTrue(lines, lines.contains("Settings, System, Power and energy, Power-on behaviour."))
         assertTrue(lines, lines.contains("Power-on behaviour to Google TV home screen, not Last used input"))
         assertEquals("Settings, System, Power and energy, Power-on behaviour.", WakeRules.powerOnPath(Brand.OTHER, true))
-        assertTrue(WakeRules.fixWords(WakeRules.FixCode.POWER, true).contains("Google TV home screen"))
-        for (w in lines.lines() + WakeRules.FIX_POWER_GTV) {
+        for (w in lines.lines()) {
             assertFalse("dash in: $w", w.any { it == '–' || it == '—' })
             assertTrue(w.first().isUpperCase())
         }
@@ -436,8 +386,6 @@ class WakeRulesTest {
             assertTrue(lines.contains("Power on behaviour to Home screen"))
             assertFalse(lines.contains("Google TV home screen"))
         }
-        assertEquals(WakeRules.FIX_POWER, WakeRules.fixWords(WakeRules.FixCode.POWER))
-        assertFalse(WakeRules.FIX_POWER.contains("Google TV"))
     }
 
     @Test fun startsThatDidNotStayOnScreenAreForgotten() {
@@ -451,25 +399,9 @@ class WakeRulesTest {
         assertEquals("nothing known: keep them", home, WakeRules.startsKept(home, WakeRules.Front.UNKNOWN))
         assertEquals(WakeRules.BootVerdict.CAME_ON, WakeRules.bootVerdict(WakeRules.startsKept(home, WakeRules.Front.OURS) + st(70_000, HAND)))
     }
-    @Test fun theCheckWordsUseTheGoogleTvName() {
-        assertEquals("Fixed. If Haven still does not open, check the TV's Power-on behaviour.", WakeRules.fixWords(WakeRules.FixCode.CHECK, googleTv = true))
-        assertEquals("Fixed. If Haven still does not open, check the TV's Power on setting.", WakeRules.fixWords(WakeRules.FixCode.CHECK, googleTv = false))
-        assertFalse(WakeRules.FIX_CHECK_GTV.contains('–') || WakeRules.FIX_CHECK_GTV.contains('—'))
-    }
     @Test fun aMissTheLookBackCountedIsNotCountedAgainAtTheBootCall() {
         assertTrue(WakeRules.keepMissCounted(boot = true, lookBackCountedIt = true))
         assertFalse(WakeRules.keepMissCounted(boot = true, lookBackCountedIt = false))
         assertFalse("a screen on wake is a new wake", WakeRules.keepMissCounted(boot = false, lookBackCountedIt = true))
-    }
-    @Test fun getSetupQrWordsAndWhereItShows() {
-        assertEquals("https://couchtv.joshuaseage.com/get/", WakeRules.GET_SETUP_URL)
-        assertEquals("Get Couch TV Setup", WakeRules.GET_SETUP_TITLE)
-        assertEquals("Scan to put it on a computer.", WakeRules.GET_SETUP_LINE)
-        assertFalse(WakeRules.GET_SETUP_LINE.contains('–') || WakeRules.GET_SETUP_LINE.contains('—'))
-        // Step 1 shows it where its switch on line points at a computer, and not where Haven opens by itself
-        assertTrue(WakeRules.showsGetSetup(WakeRules.switchOnLine(means(watchBuild = false), true)))
-        assertTrue(WakeRules.showsGetSetup(WakeRules.switchOnLine(means(play = true), false)))
-        assertFalse(WakeRules.showsGetSetup(WakeRules.switchOnLine(means(), true, enabled = false)))
-        assertFalse(WakeRules.showsGetSetup(""))
     }
 }

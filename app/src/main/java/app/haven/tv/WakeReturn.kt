@@ -193,7 +193,7 @@ object WakeReturn {
 
     /** The screen went off (or the TV is shutting down): freeze what was in front. A screensaver ahead of the off already did. */
     fun onScreenOff(c: Context) {
-        publishSwitchOn(c)   // the home may have moved between this app and the on-TV Couch TV app: the one that holds it says so
+        publishSwitchOn(c)   // the home may have moved between this app and the on-TV app: the one that holds it says so
         if (!available()) return
         if (dreaming || SystemClock.elapsedRealtime() - dreamStoppedAt < 3_000) return
         saveOff(c, frontNow(c))
@@ -221,7 +221,7 @@ object WakeReturn {
     private const val OTHER_APP = "dev.couchtv.ontv"
 
     /**
-     * N4: with this app and the on-TV Couch TV app on one TV, only the one that holds the home role (or is the configured home) opens
+     * N4: with this app and the on-TV app on one TV, only the one that holds the home role (or is the configured home) opens
      * at a wake; the other stays quiet. [Home key goes to] is read from Android, the other app by its package.
      */
     internal fun ownsWake(c: Context): Boolean {
@@ -234,7 +234,7 @@ object WakeReturn {
     }
 
     private fun decide(c: Context, boot: Boolean, wentOff: WakeRules.Front) {
-        if (!ownsWake(c)) { Log.i(TAG, "wake: the on-TV Couch TV app holds the home, staying quiet"); return }
+        if (!ownsWake(c)) { Log.i(TAG, "wake: the on-TV app holds the home, staying quiet"); return }
         val now = currentFront(c, boot)
         if (boot && WakeRules.startsKept(starts.toList(), now).isEmpty()) starts.clear()   // those starts did not stay on screen
         if (WakeRules.alreadyThere(now)) {
@@ -372,38 +372,6 @@ object WakeReturn {
         val mode = c.getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow("android:access_restricted_settings", Process.myUid(), c.packageName)
         mode != AppOpsManager.MODE_ALLOWED
     }.getOrDefault(false)
-
-    // ------------------------------------------------------------------------- "Fix it for me" (27 Jan 2027)
-
-    private fun globalString(c: Context, key: String): String? = runCatching { Settings.Global.getString(c.contentResolver, key) }.getOrNull()
-
-    /** True while Couch TV Setup's Helper on a computer is looking after this TV (its heartbeat is under two minutes old). */
-    fun helperFresh(c: Context): Boolean = WakeRules.helperFresh(WakeRules.parseSeen(globalString(c, WakeRules.HELPER_KEY)), System.currentTimeMillis() / 1000)
-
-    /** The request goes in a global setting: this app may write it only with the secure settings grant (Setup and the Helper give it). */
-    private fun canWriteRequest(c: Context) = c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
-
-    /** Show the big Fix it for me button on the card? The rules are WakeRules.canOfferFix. */
-    fun canOfferFix(c: Context): Boolean = WakeRules.canOfferFix(
-        helperFresh = helperFresh(c), enabled = enabled(c), neverAgain = prefs(c).getBoolean("never_again", false),
-        play = false, ownsWake = ownsWake(c), canWrite = canWriteRequest(c))
-
-    /** The person pressed Fix it for me: re-check every rule, then ask the Helper. The request id, or null when it was not asked. */
-    fun requestFix(c: Context): String? {
-        if (!canOfferFix(c)) return null
-        runCatching { FireWatch.clearDeclined(c) }   // pressing Fix it for me is the person asking for the watch: the Helper's repair must not be refused by an old no
-        val id = System.currentTimeMillis().toString()
-        return runCatching {
-            Settings.Global.putString(c.contentResolver, WakeRules.RESULT_KEY, "")
-            if (Settings.Global.putString(c.contentResolver, WakeRules.REQUEST_KEY, id)) id else null
-        }.getOrNull()
-    }
-
-    /** The Helper's answer for request [id], or null while it is not there. */
-    fun fixAnswer(c: Context, id: String): WakeRules.FixCode? = WakeRules.parseResult(globalString(c, WakeRules.RESULT_KEY), id)
-
-    /** Nobody answered in time: take the request back so it is not acted on later. */
-    fun withdrawFix(c: Context) { runCatching { Settings.Global.putString(c.contentResolver, WakeRules.REQUEST_KEY, "") } }
 
     fun means(c: Context): WakeRules.Means = WakeRules.Means(
         overlay = runCatching { Settings.canDrawOverlays(c) }.getOrDefault(false),
