@@ -1,0 +1,8 @@
+config.json
+*.keystore
+*.apk
+build/
+.gradle/
+local.properties
+dist/
+.superpowers/
