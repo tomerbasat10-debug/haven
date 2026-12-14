@@ -72,7 +72,9 @@ RULES=(
   "home-network-hostname|[A-Za-z0-9-]+\.(lan|home\.arpa|ts\.net)([^A-Za-z0-9.-]|$)"
 )
 # Text that is allowed to match (placeholders and public noreply addresses). Per line, extended regex.
-ALLOW='users\.noreply\.github\.com|@example\.(com|org)|your-computer\.local|homeassistant\.local|my-computer\.local|example\.local|<your-computer>\.local|x@y\.z|@types/|@vitejs/|@rolldown/|@oxc-project/|@emnapi/|@napi-rs/|@tybys/|@babel/|@esbuild/|@rollup/|@img/|\.local\.(plist|service)|_tcp\.local\.|@[23]x\.(jpg|png|webp)'
+ALLOW='users\.noreply\.github\.com|@example\.(com|org)|your-computer\.local|homeassistant\.local|my-computer\.local|example\.local|<your-computer>\.local|x@y\.z|@types/|@vitejs/|@rolldown/|@oxc-project/|@emnapi/|@napi-rs/|@tybys/|@babel/|@esbuild/|@rollup/|@img/|\.local\.(plist|service)|_tcp\.local\.|@[23]x\.(jpg|png|webp)|this@[A-Z][A-Za-z0-9]+\.|(^|[^0-9.])10\.0\.2\.2([^0-9]|$)|(^|[^0-9.])192\.168\.1\.5([^0-9]|$)'
+# Haven: Kotlin's this@Label is code, not an email; 10.0.2.2 is the Android emulator's host address; 192.168.1.5 is a
+# sample address in old tests
 
 echo "== 2. generic checks (private addresses, emails, phones, paths)"
 for rule in "${RULES[@]}"; do
