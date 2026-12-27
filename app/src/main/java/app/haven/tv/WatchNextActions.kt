@@ -7,10 +7,13 @@ import android.os.Handler
 import android.os.Looper
 import app.haven.tv.home.HomeData
 
+/** The sleep timer: it works, it needs a permission this TV has a screen for, or it cannot work here. */
+internal enum class SleepAccess { OK, ASK, NONE }
+
 /**
  * Keep watching with no computer: opening and hiding Watch Next items and the apps' Continue Watching cards, asking
  * for the permission to read them, and the sleep timer. Moved out of MainActivity as it was.
- * [sleepNow] is what the sleep timer does when it runs out (MainActivity.startScreensaver).
+ * [sleepNow] is what the sleep timer does when it runs out: the TV off, else its screensaver.
  */
 internal class WatchNextActions(private val a: Activity, private val sleepNow: () -> Boolean) {
 
@@ -112,7 +115,7 @@ internal class WatchNextActions(private val a: Activity, private val sleepNow: (
         }
     }
 
-    /** The sleep menu: in [minutes] the TV's screensaver comes up (or its settings, if it cannot); 0 cancels. */
+    /** The sleep menu: in [minutes] the TV goes off (or its screensaver comes up); 0 cancels. */
     fun setSleepTimer(minutes: Int): Boolean {
         sleepTimer?.let { main.removeCallbacks(it) }
         sleepTimer = null

@@ -51,4 +51,49 @@ class SleepMenuTest {
         assertTrue(m.isShowing)
         assertTrue(picked.isEmpty())
     }
+
+    private fun shownTexts(m: HomeView.SleepMenu): List<String> {
+        val col = m.getChildAt(0) as android.view.ViewGroup
+        return (0 until col.childCount).map { col.getChildAt(it) as android.widget.TextView }
+            .filter { it.visibility == android.view.View.VISIBLE }.map { it.text.toString() }
+    }
+
+    private fun ok(m: HomeView.SleepMenu) {
+        m.handle(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+        m.handle(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+    }
+
+    @Test fun speaksHavensLanguage() {
+        val m = HomeView.SleepMenu(ctx, 16f) { }
+        m.show(0, localized(ctx, "he"))
+        assertEquals(listOf("כבוי", "15 דקות", "30 דקות", "60 דקות", "90 דקות"), shownTexts(m))
+        m.show(0, localized(ctx, "en"))
+        assertEquals(listOf("Off", "15 minutes", "30 minutes", "60 minutes", "90 minutes"), shownTexts(m))
+    }
+
+    /** The timer ran out and nothing happened: without the permission it now says so, and OK opens its screen. */
+    @Test fun withoutThePermissionItAsksInsteadOfOfferingTimes() {
+        val picked = ArrayList<Int>(); var opened = 0
+        val m = HomeView.SleepMenu(ctx, 16f, onFix = { opened++ }) { picked.add(it) }
+        m.show(0, ctx, app.haven.tv.SleepAccess.ASK)
+        assertEquals(2, shownTexts(m).size)
+        assertTrue(shownTexts(m)[0], shownTexts(m)[0].contains("permission"))
+        ok(m)
+        assertEquals(1, opened)
+        assertTrue("no time is set", picked.isEmpty())
+        assertFalse(m.isShowing)
+        // allowed now: the times again
+        m.show(0, ctx, app.haven.tv.SleepAccess.OK)
+        assertEquals(5, shownTexts(m).size)
+    }
+
+    @Test fun whereNothingCanTurnTheTvOffItSaysSo() {
+        val picked = ArrayList<Int>(); var opened = 0
+        val m = HomeView.SleepMenu(ctx, 16f, onFix = { opened++ }) { picked.add(it) }
+        m.show(30, ctx, app.haven.tv.SleepAccess.NONE)
+        assertEquals(listOf("This TV does not let Haven turn it off"), shownTexts(m))
+        ok(m)
+        assertEquals(0, opened)
+        assertTrue(picked.isEmpty())
+    }
 }

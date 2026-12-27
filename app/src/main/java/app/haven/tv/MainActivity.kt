@@ -44,7 +44,7 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("home", MODE_PRIVATE) }
 
     /** Keep watching (open, hide, the permission) and the sleep timer, which brings the screensaver up. */
-    internal val watchNext = WatchNextActions(this) { startScreensaver() }
+    internal val watchNext = WatchNextActions(this) { FireWatch.turnOff() || startScreensaver() }
 
     /**
      * `home.render_height` (config.json): draw the home this many pixels high in its own hardware layer and
@@ -255,6 +255,21 @@ class MainActivity : Activity() {
      */
     internal fun canStartScreensaver(): Boolean = screensaverReady()
 
+    /** Whether the sleep timer can do its work here: through the Home button watch, or by the screen timeout. */
+    internal fun sleepAccess(): SleepAccess = when {
+        FireWatch.canTurnOff() || Settings.System.canWrite(this) -> SleepAccess.OK
+        sleepScreen() != null -> SleepAccess.ASK
+        else -> SleepAccess.NONE
+    }
+
+    /** The TV's screen where [sleepAccess] can be given. Most Android TVs have none for "modify system settings". */
+    private fun sleepScreen(): Intent? = listOfNotNull(
+        WakeReturn.accessIntent().takeIf { Build.VERSION.SDK_INT >= 28 },
+        Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.parse("package:$packageName")),
+    ).firstOrNull { packageManager.resolveActivity(it, 0) != null }
+
+    internal fun openSleepScreen(): Boolean = sleepScreen()?.let { AppActions.start(this, it) } ?: false
+
     internal fun startScreensaver(): Boolean = startAmbientNow() || openAmbientSettings()
 
     /** Google TV's Ambient mode settings: the source, and the Google Photos albums. */
@@ -432,6 +447,11 @@ class MainActivity : Activity() {
         override fun openAndroidSettings(): Boolean = AppActions.openAndroidSettings(this@MainActivity)
         override fun version(): String = BuildConfig.VERSION_NAME
         override fun changed() { homeView?.refresh() }
+        override fun missing(q: app.haven.tv.home.Quick): Boolean = when (q) {
+            app.haven.tv.home.Quick.INPUTS -> !canOpenInputs()
+            app.haven.tv.home.Quick.SCREENSAVER -> !canStartScreensaver()
+            else -> false
+        }
     }
 
     private fun hideSystemBars() {

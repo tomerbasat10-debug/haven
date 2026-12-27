@@ -20,16 +20,23 @@ enum class Act { MOVE, HIDE, INFO, UNINSTALL }
 /** The saved arrangement: every app's package (Dock first) and how many of them are the Dock. [line] is null when none was saved. */
 data class SavedOrder(val packages: List<String>, val line: Int?)
 
+/** Where an app was when it was hidden: its index, the app after it ([before]), and whether that was in the Dock. */
+data class HiddenPlace(val at: Int, val before: String?, val inDock: Boolean)
+
 /**
  * What the web keeps in SharedPreferences "page" (values are JSON strings, as app.js keep() writes them), read and
  * written here in exactly its format so the web home and the native home agree:
  *  - tvhome.order.tv = {"line":N,"packages":[...],"pending":true}   (persistOrder)
  *  - tvhome.settings = {"s":{..."hidden_apps":[...]},"updated":ms,"pending":true}   (setHidden + saveSettings)
+ * One key is only this app's:
+ *  - haven.hidden_places = {"pkg":{"at":N,"before":"pkg","dock":true}}   ([hide], [unhide])
  */
 object DockPrefs {
     private const val PAGE = "page"
     const val ORDER_KEY = "tvhome.order.tv"
     const val SETTINGS_KEY = "tvhome.settings"
+    private const val PLACES_KEY = "haven.hidden_places"
+    const val MAX_DOCK = 10
 
     private fun obj(c: Context, key: String): JSONObject? =
         runCatching { JSONObject(c.getSharedPreferences(PAGE, Context.MODE_PRIVATE).getString(key, null) ?: return null) }.getOrNull()
@@ -52,8 +59,39 @@ object DockPrefs {
         }
     }
 
-    /** app.js setHidden(): adds [pkg] to ST.hidden_apps, keeping every other setting, and marks the settings pending. */
-    fun hide(c: Context, pkg: String) {
+    private fun savePlaces(c: Context, places: JSONObject) =
+        c.getSharedPreferences(PAGE, Context.MODE_PRIVATE).edit().putString(PLACES_KEY, places.toString()).apply()
+
+    /**
+     * [pkg] is no longer hidden: back into the saved order where it was, before the app that followed it (else at its
+     * old index). A full Dock sends its last app behind More apps. Hidden with no place kept: the end of More apps.
+     */
+    fun unhide(c: Context, pkg: String) {
+        runCatching {
+            val places = obj(c, PLACES_KEY) ?: return
+            val p = places.optJSONObject(pkg) ?: return
+            places.remove(pkg)
+            savePlaces(c, places)
+            val saved = readOrder(c)
+            val line = saved.line ?: return
+            val order = saved.packages.filter { it != pkg }.toMutableList()
+            val room = if (p.optBoolean("dock")) 0..minOf(line, order.size) else minOf(line, order.size)..order.size
+            val at = order.indexOf(p.optString("before")).takeIf { it in room } ?: p.optInt("at").coerceIn(room)
+            order.add(at, pkg)
+            writeOrder(c, order, if (p.optBoolean("dock")) minOf(line + 1, MAX_DOCK) else line)
+        }
+    }
+
+    /**
+     * app.js setHidden(): adds [pkg] to ST.hidden_apps, keeping every other setting, and marks the settings pending.
+     * [place] is kept for [unhide].
+     */
+    fun hide(c: Context, pkg: String, place: HiddenPlace) {
+        runCatching {
+            val places = obj(c, PLACES_KEY) ?: JSONObject()
+            places.put(pkg, JSONObject().put("at", place.at).put("before", place.before ?: "").put("dock", place.inDock))
+            savePlaces(c, places)
+        }
         runCatching {
             val rec = obj(c, SETTINGS_KEY) ?: JSONObject()
             val s = rec.optJSONObject("s") ?: JSONObject()
@@ -77,6 +115,7 @@ class AppMenu(c: Context, private val u: Float) : FrameLayout(c) {
     private val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     private val rows = ArrayList<TextView>()
     private val acts = listOf(Act.MOVE, Act.HIDE, Act.INFO, Act.UNINSTALL)
+    private val names = intArrayOf(R.string.menu_move, R.string.menu_hide, R.string.menu_info, R.string.menu_uninstall)
     var index = 0
         private set
     var onPick: ((Act) -> Unit)? = null
@@ -95,10 +134,8 @@ class AppMenu(c: Context, private val u: Float) : FrameLayout(c) {
         val pad = (0.75f * u).toInt()
         setPadding(pad, pad, pad, pad)
         addView(col, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        val names = intArrayOf(R.string.menu_move, R.string.menu_hide, R.string.menu_info, R.string.menu_uninstall)
         for (n in names) {
             val t = TextView(c).apply {
-                text = c.getString(n)
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 1.5f * u)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 gravity = Gravity.CENTER_VERTICAL
@@ -119,7 +156,12 @@ class AppMenu(c: Context, private val u: Float) : FrameLayout(c) {
         }
     }
 
-    fun show() { index = 0; armed = false; paint(); visibility = View.VISIBLE }
+    fun show() {
+        // read each time: Haven's own language can differ from the TV's, and can change while this view lives
+        val words = localized(context, HomeSettings.read(context).language)
+        rows.forEachIndexed { i, t -> t.text = words.getString(names[i]) }
+        index = 0; armed = false; paint(); visibility = View.VISIBLE
+    }
     fun hide() { visibility = View.GONE; armed = false }
 
     /** Width and height this menu needs, for placing it before it is laid out. */

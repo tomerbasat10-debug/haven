@@ -18,6 +18,9 @@
     <string name="shabbat_havdalah">הבדלה %1$s</string>
     <string name="sleep_off">כבוי</string>
     <string name="sleep_minutes">%1$d דקות</string>
+    <string name="sleep_ask">כדי לכבות את הטלוויזיה, Haven צריך הרשאה. במסך הבא הפעילו את Haven Home button watch.</string>
+    <string name="sleep_ask_open">פתיחת המסך</string>
+    <string name="sleep_cannot">הטלוויזיה הזאת לא מאפשרת ל-Haven לכבות אותה</string>
 
     <!-- native settings (11 Dec) -->
     <string name="set_title">הגדרות</string>
@@ -36,6 +39,7 @@
     <string name="set_clock">שעון</string>
     <string name="set_clock_24">24 שעות</string>
     <string name="set_clock_12">12 שעות</string>
+    <string name="set_not_here">לא זמין בטלוויזיה הזאת</string>
     <string name="set_place_none">לא נבחר</string>
     <string name="set_units">מעלות</string>
     <string name="set_celsius">צלזיוס</string>

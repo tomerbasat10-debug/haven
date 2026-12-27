@@ -15,6 +15,7 @@ import android.widget.TextView
 import app.haven.tv.AppActions
 import app.haven.tv.MainActivity
 import app.haven.tv.R
+import app.haven.tv.SleepAccess
 import app.haven.tv.Updater
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,7 +29,7 @@ import java.util.concurrent.Executors
  * The native home (spec 5.2): every part built in the earlier tasks, put together over the whole screen.
  *
  * Bottom to top: [background] (aerials or silk, night dim), the Shabbat glow, Top Shelf, the date and the glass clock,
- * the top bar (people, weather, quick buttons), the cards (Shabbat), Keep watching, the
+ * the cards (Shabbat), the top bar (people, weather, quick buttons), Keep watching, the
  * Dock, the sleep timer menu; More apps opens over all of it.
  *
  * Instant-on: the constructor draws only from [HomeCache] (apps, Watch Next, weather, Shabbat, what the TV can do) and
@@ -120,7 +121,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     val topBar = TopBarView(a, onWho = { n -> HomeSettings.setWho(a, n) }, onQuick = { q -> quick(q) })
     val shelf = ShelfRowView(a, onOpen = { id -> a.watchNext.openItem(id) }, onDismiss = { id -> dismiss(id) })
     val dock: DockView = DockView(a, onOpen = { p -> AppActions.launchPackage(a, p) }, onFocus = { p -> dockFocus(p) }, onMenu = { })
-    internal val sleep = SleepMenu(a, u) { m -> a.watchNext.setSleepTimer(m) }
+    internal val sleep = SleepMenu(a, u, onFix = { a.openSleepScreen() }) { m -> a.watchNext.setSleepTimer(m) }
     /** The gear's native settings (spec 2026-12-11): every key while it shows; the home behind redraws on each change. */
     internal val settingsPanel = SettingsPanel(a, u) { SettingsModel(a, a.settingsEnv) }
 
@@ -156,8 +157,8 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         cornerPlace.visibility = View.GONE
         date.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 2.5f * u)
         background.onAerial = { place -> cornerPlace.text = place ?: ""; cornerPlace.visibility = if (place.isNullOrEmpty()) View.GONE else View.VISIBLE }
-        addView(topBar, topBar.placement())
         addView(cards, full())
+        addView(topBar, topBar.placement())   // over the cards: its "Who is watching" menu opens down onto them
         addView(shelf, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
             bottomMargin = (SHELF_BOTTOM * u).toInt(); marginStart = (4f * u).toInt()
         })
@@ -456,7 +457,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
 
     private fun quick(q: Quick) {
         when (q) {
-            Quick.SLEEP -> { sleep.show(a.watchNext.sleepMinutes()); sleep.requestFocus() }
+            Quick.SLEEP -> { sleep.show(a.watchNext.sleepMinutes(), localized(a, settings.language), a.sleepAccess()); sleep.requestFocus() }
             Quick.INPUTS -> a.openInputs()
             Quick.SCREENSAVER -> a.startScreensaver()
             Quick.SCREEN_OFF -> { screenOff = true; a.setScreenOff(true) }
@@ -538,10 +539,18 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
 
     // ---------------- the sleep timer menu ----------------
 
-    /** The sleep menu: Off, 15, 30, 60 and 90 minutes; OK sets the sleep timer (WatchNextActions). */
-    internal class SleepMenu(c: Context, private val u: Float, private val onPick: (Int) -> Unit) : FrameLayout(c) {
+    /**
+     * The sleep menu: Off, 15, 30, 60 and 90 minutes; OK sets the sleep timer (WatchNextActions). When the timer could
+     * not turn this TV off, it says so instead, and OK opens the TV's screen for the permission ([onFix]).
+     */
+    internal class SleepMenu(
+        c: Context, private val u: Float, private val onFix: () -> Unit = {}, private val onPick: (Int) -> Unit,
+    ) : FrameLayout(c) {
         private val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR }
         private val rows = ArrayList<TextView>()
+        private val note = TextView(c)
+        private val fix = TextView(c)
+        private var access = SleepAccess.OK
         var index = 0
             private set
         val isShowing: Boolean get() = visibility == View.VISIBLE
@@ -554,22 +563,35 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
             val pad = (0.75f * u).toInt()
             setPadding(pad, pad, pad, pad)
             addView(col, LayoutParams((18f * u).toInt(), LayoutParams.WRAP_CONTENT))
-            for (m in MINUTES) {
-                val t = TextView(c).apply {
-                    text = if (m == 0) c.getString(R.string.sleep_off) else c.getString(R.string.sleep_minutes, m)
-                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 1.5f * u)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding((1.25f * u).toInt(), 0, (1.25f * u).toInt(), 0)
-                    maxLines = 1
-                }
-                rows.add(t)
-                col.addView(t, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (4.25f * u).toInt()))
+            fun line(t: TextView) = t.apply {
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 1.5f * u)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((1.25f * u).toInt(), 0, (1.25f * u).toInt(), 0)
+                maxLines = 1
             }
+            val rowHeight = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (4.25f * u).toInt()) }
+            for (m in MINUTES) { val t = line(TextView(c)); rows.add(t); col.addView(t, rowHeight()) }
+            line(note).apply {
+                maxLines = Int.MAX_VALUE
+                setTextColor(Color.WHITE)
+                setPadding(paddingLeft, (0.75f * u).toInt(), paddingRight, (0.75f * u).toInt())
+            }
+            col.addView(note, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            col.addView(line(fix), rowHeight())
         }
 
-        /** Opens on the row nearest the time left ([left] minutes; 0: Off). */
-        fun show(left: Int) {
+        /** Opens on the row nearest the time left ([left] minutes; 0: Off), in [words]' language. */
+        fun show(left: Int, words: Context = context, access: SleepAccess = SleepAccess.OK) {
+            this.access = access
+            rows.forEachIndexed { i, t ->
+                t.text = if (MINUTES[i] == 0) words.getString(R.string.sleep_off) else words.getString(R.string.sleep_minutes, MINUTES[i])
+                t.visibility = if (access == SleepAccess.OK) View.VISIBLE else View.GONE
+            }
+            note.text = words.getString(if (access == SleepAccess.ASK) R.string.sleep_ask else R.string.sleep_cannot)
+            note.visibility = if (access == SleepAccess.OK) View.GONE else View.VISIBLE
+            fix.text = words.getString(R.string.sleep_ask_open)
+            fix.visibility = if (access == SleepAccess.ASK) View.VISIBLE else View.GONE
             index = if (left <= 0) 0 else MINUTES.indices.drop(1).minByOrNull { kotlin.math.abs(MINUTES[it] - left) } ?: 0
             armed = false
             paint()
@@ -581,11 +603,12 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         }
 
         private fun paint() {
-            rows.forEachIndexed { i, t ->
-                val on = i == index
+            fun look(t: TextView, on: Boolean) {
                 t.setTextColor(if (on) Color.parseColor("#111111") else Color.WHITE)
                 t.background = if (on) GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 1.25f * u } else null
             }
+            rows.forEachIndexed { i, t -> look(t, i == index) }
+            look(fix, true)   // the only row when it shows
         }
 
         /** An OK went down while this menu was open: only its release picks, never the release of the OK that opened it. */
@@ -606,7 +629,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
                 armed = false
                 val m = MINUTES[index]
                 close()
-                runCatching { onPick(m) }
+                runCatching { when (access) { SleepAccess.OK -> onPick(m); SleepAccess.ASK -> onFix(); SleepAccess.NONE -> {} } }
             }
             return true
         }

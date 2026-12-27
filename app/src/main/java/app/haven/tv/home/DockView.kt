@@ -205,7 +205,8 @@ internal class AppTile(c: Context, private val u: Float, val key: String, label:
         val ty = if (lift) -1.5f * u else if (on) -0.625f * u else 0f
         elevation = if (on && !settled) 2f else 0f   // above neighbours while moving; quiet when settled
         if (!animate) {
-            animate().cancel()
+            // the ring and the name too: a fade still running went on after the snap and lit a resting tile
+            animate().cancel(); ring.animate().cancel(); name.animate().cancel()
             scaleX = s; scaleY = s; translationY = ty
             ring.alpha = if (on) 1f else 0f
             name.alpha = if (on) 1f else 0f
@@ -273,7 +274,7 @@ class DockView(
     var onUninstall: ((String) -> Unit)? = null
     internal var cache: HomeCache = HomeCache(File(c.cacheDir, "home"))
 
-    private val maxDock = 10
+    private val maxDock = DockPrefs.MAX_DOCK
     private val mainHandler = Handler(Looper.getMainLooper())
     private val panel = LinearLayout(c).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -344,19 +345,26 @@ class DockView(
             val arr = HomeData.arrange(this.apps, so.packages, hid, so.line, maxDock)
             all = arr.items.toMutableList()
             line = arr.line
+            words = localized(context, HomeSettings.read(context).language)
+            // by tile, not by index: Back while moving takes the focus back with the app, and an app that joins the
+            // Dock (brought back in the settings) does not push the focus off the gear
+            val on = focusedKey
             lifting = null
-            render()
+            render(on)
         }
     }
 
     private fun tileFor(a: AppEntry): AppTile = byKey[a.pkg]?.takeIf { it.label == a.label } ?: AppTile(context, u, a.pkg, a.label, AppTile.Kind.APP).also { byKey[a.pkg] = it }
 
-    private fun render() {
+    /** This view's texts in Haven's own language, which can differ from the TV's. */
+    private var words: Context = c
+
+    private fun render(focusOn: String? = lifting) {
         // Language can change under us: rebuild gear/More labels (tiles are getOrPut once).
-        val gear = byKey.getOrPut(SETTINGS) { AppTile(context, u, SETTINGS, context.getString(R.string.dock_settings), AppTile.Kind.GEAR) }
-            .also { it.relabel(context.getString(R.string.dock_settings)) }
-        val more = byKey.getOrPut(MORE) { AppTile(context, u, MORE, context.getString(R.string.dock_more), AppTile.Kind.MORE) }
-            .also { it.relabel(context.getString(R.string.dock_more)) }
+        val gear = byKey.getOrPut(SETTINGS) { AppTile(context, u, SETTINGS, words.getString(R.string.dock_settings), AppTile.Kind.GEAR) }
+            .also { it.relabel(words.getString(R.string.dock_settings)) }
+        val more = byKey.getOrPut(MORE) { AppTile(context, u, MORE, words.getString(R.string.dock_more), AppTile.Kind.MORE) }
+            .also { it.relabel(words.getString(R.string.dock_more)) }
         val list = all.take(line).map { tileFor(it) } + gear + more
         panel.removeAllViews()
         val gap = (1.625f * u).toInt()
@@ -366,7 +374,7 @@ class DockView(
         }
         tiles = list
         focusIndex = focusIndex.coerceIn(0, maxOf(0, tiles.size - 1))
-        lifting?.let { p -> tiles.indexOfFirst { it.key == p }.takeIf { it >= 0 }?.let { focusIndex = it } }
+        focusOn?.let { p -> tiles.indexOfFirst { it.key == p }.takeIf { it >= 0 }?.let { focusIndex = it } }
         paint(false)
         list.forEach { t ->
             val a = all.firstOrNull { it.pkg == t.key }
@@ -521,9 +529,9 @@ class DockView(
     internal fun hide(pkg: String) {
         val i = all.indexOfFirst { it.pkg == pkg }
         if (i < 0) return
+        DockPrefs.hide(context, pkg, HiddenPlace(i, all.getOrNull(i + 1)?.pkg, inDock = i < line))
         all.removeAt(i)
         if (i < line) line -= 1
-        DockPrefs.hide(context, pkg)
         persist()
         render()
         grid?.rebind(all)

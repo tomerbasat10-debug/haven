@@ -244,4 +244,43 @@ class BackgroundViewTest {
         bg.resume()
         assertStillShown(bg)
     }
+
+    private fun decoder(code: Int = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED) = PlaybackException("test", null, code)
+
+    /** What the player looks for now: "4k", "hd", or both. */
+    private fun copies(probed: List<String>): Set<String> {
+        val k4 = AerialCatalogue.load(ctx).mapNotNull { it.url4k }.toSet()
+        return probed.map { if (it in k4) "4k" else "hd" }.toSet()
+    }
+
+    /** A TV that cannot decode the 4K copies tried them for ever and the background stood still. */
+    @Test fun fallsBackTo1080pWhenThe4kCopyCannotBeDecoded() {
+        val probed = mutableListOf<String>()
+        AerialPlayer.cachedProbe = { _, x -> probed.add(x.url); false }
+        val bg = BackgroundView(ctx)
+        bg.show(HomeSettings.DEFAULT.copy(aerials4k = true))
+        bg.resume()
+        assertEquals(setOf("4k"), copies(probed))
+        probed.clear()
+        bg.player.listener.onPlayerError(decoder())
+        assertEquals("one failure may be a busy decoder", setOf("4k"), copies(probed))
+        probed.clear()
+        bg.player.listener.onPlayerError(decoder())
+        assertEquals("the second is this TV", setOf("hd"), copies(probed))
+        // chosen again in the settings: tried again
+        bg.show(HomeSettings.DEFAULT)
+        probed.clear()
+        bg.show(HomeSettings.DEFAULT.copy(aerials4k = true))
+        assertEquals(setOf("4k"), copies(probed))
+    }
+
+    @Test fun networkErrorsDoNotGiveUp4k() {
+        val probed = mutableListOf<String>()
+        AerialPlayer.cachedProbe = { _, x -> probed.add(x.url); false }
+        val bg = BackgroundView(ctx)
+        bg.show(HomeSettings.DEFAULT.copy(aerials4k = true))
+        bg.resume()
+        repeat(3) { bg.player.listener.onPlayerError(error) }
+        assertEquals(setOf("4k"), copies(probed))
+    }
 }

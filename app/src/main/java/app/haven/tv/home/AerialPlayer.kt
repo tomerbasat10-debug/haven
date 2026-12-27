@@ -18,6 +18,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
@@ -98,6 +99,19 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
 
     /** Play the 4K copies (Home settings, Look, Video quality); from the next aerial on. */
     @Volatile var uhd: Boolean = false
+        set(v) { if (v != field) no4k = false; field = v }   // chosen again: tried again
+
+    /** This TV cannot decode the 4K copies (two decoder failures in a row): the 1080p ones play instead. */
+    @Volatile private var no4k = false
+
+    /** Leaves the 4K copies for good, unless 1080p already plays. True when it did. */
+    private fun give4kUp(): Boolean {
+        if (!uhd || no4k) return false
+        android.util.Log.w("haven", "aerials: this TV cannot decode the 4K copies, playing 1080p")
+        no4k = true
+        errors = 0
+        return true
+    }
 
     /** When a key was last pressed (epoch ms); after 15 minutes without one only cached aerials play. */
     @Volatile var lastKey: Long = System.currentTimeMillis()
@@ -151,12 +165,21 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
             }
         }
 
+        /** No decoder at all for the 4K copy: the player reports no error, it only leaves the video track out. */
+        override fun onTracksChanged(tracks: Tracks) {
+            val left = tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+            if (wanted && left && give4kUp()) chooseNext(gen)
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             // The decoder is gone and some boxes then show black. Cover with the still, try another (it may
             // be cached); after three in a row, give up and the tick tries again in a minute.
             framed = false
             if (!wanted) return
-            if (++errors <= 3) {
+            errors++
+            // twice, as the first can be a decoder another app has not let go of yet
+            if (errors >= 2 && error.errorCode in DECODER_ERRORS) give4kUp()
+            if (errors <= 3) {
                 runCatching { onCover?.invoke(null) }
                 chooseNext(gen)
             } else goIdle()
@@ -216,7 +239,7 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
     private fun chooseNext(g: Int) {
         executor.execute {
             val pick = runCatching {
-                val list = AerialCatalogue.load(app).map { it.at(uhd) }
+                val list = AerialCatalogue.load(app).map { it.at(uhd && !no4k) }
                 val stream = online(app) && AerialPolicy.mayStream(System.currentTimeMillis(), lastKey)
                 val probe = cachedProbe
                 val recent = recent(app)
@@ -311,6 +334,8 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
 
     companion object {
         private const val CAPTURE_MS = 60_000L
+        /** PlaybackException's decoder errors: ERROR_CODE_DECODER_INIT_FAILED (4001) and the rest of the 4000s. */
+        private val DECODER_ERRORS = 4000..4999
         private const val FRAME_W = 1920
         private const val FRAME_H = 1080
         private const val PREFS = "aerial"

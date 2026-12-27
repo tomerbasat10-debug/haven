@@ -17,7 +17,8 @@ Updates come from this repository's GitHub releases (Settings, Updates on the TV
 On most TVs the Home button opens the TV's own home. Haven's **Home button watch** is an accessibility service:
 it sees that the TV's own home came on screen and brings Haven back on top. It reads no screen content.
 
-Switch it on in the TV's Settings, Accessibility, **Home button watch**.
+Switch it on in the TV's Settings, Accessibility, **Haven Home button watch**. The sleep timer uses it too, to turn the
+TV off when the time is up (Android 9 and newer).
 
 On Android 13 and newer, Android blocks this for apps installed from outside the Play Store ("Restricted setting").
 Allow it first:
@@ -40,6 +41,12 @@ Allow it first:
   The `enabled_accessibility_services` line replaces any other accessibility services you have on. If you use
   others, read the current value first (`adb shell settings get secure enabled_accessibility_services`) and add
   Haven's to it, separated by `:`.
+
+The **Screensaver** top button needs "modify system settings", which most TVs can only allow from a computer:
+
+```sh
+adb shell appops set app.haven.tv WRITE_SETTINGS allow
+```
 
 ## Build
 

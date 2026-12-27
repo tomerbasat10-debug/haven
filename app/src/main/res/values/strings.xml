@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Haven</string>
-    <string name="fire_watch_desc">Brings this home screen back when the TV opens its own home. On a Xiaomi TV it also catches the Mi button. On some TCL TVs it shows a black screen for a moment while the TV wakes, so the TV\'s own home does not flash. Reads no screen content.</string>
+    <string name="fire_watch_desc">Brings this home screen back when the TV opens its own home. On a Xiaomi TV it also catches the Mi button. On some TCL TVs it shows a black screen for a moment while the TV wakes, so the TV\'s own home does not flash. Turns the TV off when the sleep timer ends. Reads no screen content.</string>
     <string name="dock_settings">Settings</string>
     <string name="dock_more">More apps</string>
     <string name="menu_move">Move</string>
@@ -19,6 +19,9 @@
     <string name="shabbat_havdalah">Havdalah %1$s</string>
     <string name="sleep_off">Off</string>
     <string name="sleep_minutes">%1$d minutes</string>
+    <string name="sleep_ask">To turn the TV off, Haven needs a permission. On the next screen, turn on Haven Home button watch.</string>
+    <string name="sleep_ask_open">Open the screen</string>
+    <string name="sleep_cannot">This TV does not let Haven turn it off</string>
 
     <!-- native settings (11 Dec) -->
     <string name="set_title">Settings</string>
@@ -37,6 +40,7 @@
     <string name="set_clock">Clock</string>
     <string name="set_clock_24">24 hours</string>
     <string name="set_clock_12">12 hours</string>
+    <string name="set_not_here">Not available on this TV</string>
     <string name="set_place_none">Not set</string>
     <string name="set_units">Degrees</string>
     <string name="set_celsius">Celsius</string>

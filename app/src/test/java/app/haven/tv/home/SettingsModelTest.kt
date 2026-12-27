@@ -99,6 +99,14 @@ class SettingsModelTest {
         assertEquals(listOf(Quick.SLEEP, Quick.SCREEN_OFF), HomeSettings.read(ctx).quick)
     }
 
+    /** Ticked but not on the home, with nothing to say why. */
+    @Test fun aTopButtonTheTvCannotOfferSaysSo() {
+        val e = object : SettingsEnv by env { override fun missing(q: Quick) = q == Quick.SCREENSAVER }
+        val rows = SettingsModel(ctx, e).sub("quick").associate { it.id to it.value }
+        assertEquals("Not available on this TV", rows["screensaver"])
+        assertEquals("", rows["sleep"])
+    }
+
     @Test fun uninstalledHiddenAppStillListed() {
         st("""{"hidden_apps":["gone.pkg"]}""")
         val m = model()

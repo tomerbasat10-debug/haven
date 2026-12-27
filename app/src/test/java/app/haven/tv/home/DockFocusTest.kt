@@ -247,4 +247,115 @@ class DockFocusTest {
         d.focusFirst()
         assertEquals("no grid open: no second close", listOf(true, false), calls)
     }
+
+    // ---- 27 Dec bug hunt ----
+
+    private fun texts(v: android.view.View): List<String> = when (v) {
+        is android.widget.TextView -> listOf(v.text.toString())
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun hide(d: DockView, pkg: String) {
+        repeat(9) { press(d, KeyEvent.KEYCODE_DPAD_LEFT) }
+        while (d.focusedKey != pkg) press(d, KeyEvent.KEYCODE_DPAD_RIGHT)
+        hold(d)
+        press(d, KeyEvent.KEYCODE_DPAD_DOWN)
+        press(d, KeyEvent.KEYCODE_DPAD_CENTER)
+    }
+
+    /** Settings, Apps, Hidden apps: OK on [pkg], and the Dock reads everything again. */
+    private fun bringBack(d: DockView, pkg: String) {
+        val env = object : SettingsEnv {
+            override fun apps() = emptyList<Pair<String, String>>()
+            override fun wakeOn() = false
+            override fun setWakeOn(on: Boolean) {}
+            override fun updateState() = "{}"
+            override fun checkUpdates() {}
+            override fun installUpdate() {}
+            override fun setUpdatesAuto(on: Boolean) {}
+            override fun openAndroidSettings() = false
+            override fun version() = ""
+            override fun changed() = d.bind(apps)
+        }
+        SettingsModel(ctx, env).pick("hidden", pkg)
+    }
+
+    /** Back while moving put the app back but left the focus on its neighbour. */
+    @Test fun cancelledMoveKeepsTheFocusOnTheApp() {
+        val d = dock()
+        hold(d); press(d, KeyEvent.KEYCODE_DPAD_CENTER)
+        repeat(2) { press(d, KeyEvent.KEYCODE_DPAD_RIGHT) }
+        press(d, KeyEvent.KEYCODE_BACK)
+        assertEquals(null, d.lifting)
+        assertEquals(listOf("a.one", "b.two", "c.three"), d.dockPackages)
+        assertEquals("a.one", d.focusedKey)
+        assertEquals("a.one", focused.last())
+    }
+
+    /** An app hidden and brought back went to the end of More apps. */
+    @Test fun hiddenAppComesBackToItsPlace() {
+        val d = dock()
+        hide(d, "b.two")
+        assertEquals(listOf("a.one", "c.three"), d.dockPackages)
+        bringBack(d, "b.two")
+        assertEquals(listOf("a.one", "b.two", "c.three"), d.dockPackages)
+        assertEquals(SavedOrder(listOf("a.one", "b.two", "c.three"), 3), DockPrefs.readOrder(ctx))
+    }
+
+    /** It is brought back from the settings, over the gear: closing them must find the gear focused, not an app. */
+    @Test fun anAppJoiningTheDockLeavesTheFocusOnTheGear() {
+        val d = dock()
+        hide(d, "b.two")
+        while (d.focusedKey != DockView.SETTINGS) press(d, KeyEvent.KEYCODE_DPAD_RIGHT)
+        bringBack(d, "b.two")
+        assertEquals(DockView.SETTINGS, d.focusedKey)
+    }
+
+    @Test fun twoHiddenAppsComeBackInEitherOrder() {
+        for (back in listOf(listOf("a.one", "b.two"), listOf("b.two", "a.one"))) {
+            fresh()
+            val d = dock()
+            hide(d, "a.one"); hide(d, "b.two")
+            assertEquals(listOf("c.three"), d.dockPackages)
+            back.forEach { bringBack(d, it) }
+            assertEquals("brought back $back", listOf("a.one", "b.two", "c.three"), d.dockPackages)
+        }
+    }
+
+    /** One that lived in More apps goes back there, not to the Dock. */
+    @Test fun hiddenAppFromMoreComesBackToMore() {
+        val d = dock()
+        d.bind(apps, SavedOrder(listOf("a.one", "b.two", "c.three"), 1), emptySet())
+        d.hide("b.two")
+        bringBack(d, "b.two")
+        assertEquals(SavedOrder(listOf("a.one", "b.two", "c.three"), 1), DockPrefs.readOrder(ctx))
+        assertEquals(listOf("a.one"), d.dockPackages)
+    }
+
+    /** Hebrew chosen in Haven on a TV in English: the Dock's own tiles and the app menu stayed English. */
+    @Test fun dockAndMenuSpeakHavensLanguage() {
+        ctx.getSharedPreferences("page", Context.MODE_PRIVATE).edit().putString("tvhome.settings", """{"s":{"lang":"he"}}""").commit()
+        val d = dock()
+        hold(d)
+        assertEquals(listOf("הזזה", "הסתרה ממסך הבית", "פרטי אפליקציה", "הסרת התקנה"), texts(d.menuView))
+        assertTrue(texts(d).toString(), texts(d).containsAll(listOf("הגדרות", "עוד אפליקציות")))
+        // and back: the same Dock follows the next choice
+        ctx.getSharedPreferences("page", Context.MODE_PRIVATE).edit().putString("tvhome.settings", """{"s":{"lang":"en"}}""").commit()
+        press(d, KeyEvent.KEYCODE_BACK)
+        d.bind(apps)
+        hold(d)
+        assertEquals(listOf("Move", "Hide from home", "App info", "Uninstall"), texts(d.menuView))
+        assertTrue(texts(d).containsAll(listOf("Settings", "More apps")))
+    }
+
+    /** More apps stayed a white square with its name after Move from the grid: its fade in went on after the snap. */
+    @Test fun snapStopsARunningFade() {
+        val t = AppTile(ctx, 16f, DockView.MORE, "More apps", AppTile.Kind.MORE)
+        t.setFocusLook(true, animate = true)
+        t.setFocusLook(false, animate = false)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+        val lit = (0 until t.childCount).map { t.getChildAt(it) }.filter { it is android.widget.TextView || it === t.getChildAt(0) }.map { it.alpha }
+        assertEquals("the ring and the name", listOf(0f, 0f), lit)
+    }
 }

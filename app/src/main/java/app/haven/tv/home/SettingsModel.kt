@@ -31,6 +31,8 @@ interface SettingsEnv {
     fun openAndroidSettings(): Boolean
     fun version(): String
     fun changed()
+    /** A top button this TV cannot offer, so the home leaves it out even when it is ticked. */
+    fun missing(q: Quick): Boolean = false
 }
 
 /**
@@ -133,7 +135,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
                     .takeIf { BackgroundView.aerialsSupported() },   // Android 6: aerials cannot play there
                 Row("silk", Kind.OPTION, s(R.string.set_bg_silk), checked = shown(h.background) == Background.SILK),
             )
-            "quick" -> QUICK.map { (id, q) -> Row(id, Kind.OPTION, s(quickLabel(q)), checked = q in h.quick) }
+            "quick" -> QUICK.map { (id, q) -> Row(id, Kind.OPTION, s(quickLabel(q)), if (env.missing(q)) s(R.string.set_not_here) else "", checked = q in h.quick) }
             "hidden" -> {
                 val labels = env.apps().toMap()
                 HomeSettings.stList(c, "hidden_apps").map { Row(it, Kind.OPTION, labels[it] ?: it, checked = true) }
@@ -184,7 +186,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
             if (!on.add(optionId)) on.remove(optionId)
             write("quick", QUICK.map { it.first }.filter { it in on })
         }
-        "hidden" -> write("hidden_apps", HomeSettings.stList(c, "hidden_apps").filter { it != optionId })
+        "hidden" -> { DockPrefs.unhide(c, optionId); write("hidden_apps", HomeSettings.stList(c, "hidden_apps").filter { it != optionId }) }
         "lang" -> write("lang", optionId)
         else -> Nav.Stay
     }

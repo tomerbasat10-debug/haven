@@ -120,4 +120,24 @@ class ScreensaverTest {
         main.idleFor(Duration.ofMillis(HomeView.SAVER_MS * 2))
         assertFalse("no screensaver while away", home.saver)
     }
+
+    /** The Shabbat card was drawn over the open "Who is watching" menu. */
+    @Test fun topBarMenusAreOverTheCards() {
+        val home = start().get().homeView!!
+        assertTrue(home.indexOfChild(home.topBar) > home.indexOfChild(home.cards))
+    }
+
+    /** The watch bound is enough for the sleep timer, on Android 9 and newer. */
+    @Test fun sleepTimerWorksThroughTheWatch() {
+        val a = start().get()
+        shadowOf(ctx.getSystemService(android.app.AppOpsManager::class.java))   // no "modify system settings", as on a TV
+            .setMode(android.app.AppOpsManager.OPSTR_WRITE_SETTINGS, android.os.Process.myUid(), ctx.packageName, android.app.AppOpsManager.MODE_ERRORED)
+        val was = app.haven.tv.FireWatch.connected
+        try {
+            app.haven.tv.FireWatch.connected = false
+            assertTrue(a.sleepAccess() != app.haven.tv.SleepAccess.OK)
+            app.haven.tv.FireWatch.connected = true
+            assertEquals(app.haven.tv.SleepAccess.OK, a.sleepAccess())
+        } finally { app.haven.tv.FireWatch.connected = was }
+    }
 }

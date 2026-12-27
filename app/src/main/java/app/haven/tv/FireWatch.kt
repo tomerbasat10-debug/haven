@@ -66,6 +66,7 @@ class FireWatch : AccessibilityService() {
 
     override fun onServiceConnected() {
         connected = true
+        live = this
         runCatching { clearDeclined(applicationContext) }   // bound again: the person switched it on (we never switch it on against a no)
         // Key filtering is switched on at run time and only on Xiaomi and KTC/JVC, so no other TV sees key presses here.
         if (catchesHomeKey()) runCatching {
@@ -98,6 +99,7 @@ class FireWatch : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         connected = false
+        live = null
         // Android unbinds the service when the person switches it off in Accessibility (screen on). A force stop or a crash kills the
         // process with no unbind, and a standby kill happens with the screen off, so those are not the person's no (row 24, 4 Dec review).
         val screenOn = runCatching { getSystemService(android.os.PowerManager::class.java)?.isInteractive == true }.getOrDefault(false)
@@ -215,6 +217,18 @@ class FireWatch : AccessibilityService() {
     companion object {
         /** Set while Android has this service bound. */
         @Volatile var connected = false
+        /** The bound service, for [turnOff]; null while Android does not have it bound. */
+        @Volatile private var live: FireWatch? = null
+
+        /** The sleep timer can turn the TV off through this service (Android 9 and newer). */
+        fun canTurnOff(): Boolean = Build.VERSION.SDK_INT >= 28 && connected
+
+        /**
+         * Turns the TV's screen off, as its power key does. Unlike a short screen timeout it needs no "modify system
+         * settings" (Android TV has no screen to allow that) and it works over a playing video.
+         */
+        fun turnOff(): Boolean = Build.VERSION.SDK_INT >= 28 &&
+            runCatching { live?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }.getOrNull() == true
 
         private const val PREFS = "haven_firewatch"
         private const val DECLINED = "watch_declined"
