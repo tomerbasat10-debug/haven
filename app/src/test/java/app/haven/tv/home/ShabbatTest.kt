@@ -34,7 +34,7 @@ class ShabbatTest {
       {"title":"Havdalah: 5:20pm","date":"2026-12-05T17:20:00+02:00","category":"havdalah"}]}"""
 
     private fun cache() = HomeCache(File(tmp.root, "home"))
-    @Before fun direct() { Shabbat.resetForTest(); Shabbat.executor = java.util.concurrent.Executor { it.run() } }
+    @Before fun direct() { Shabbat.resetForTest(); Shabbat.executor = java.util.concurrent.Executor { it.run() }; Mako.fetch = { throw java.io.IOException("offline") } }
     @After fun reset() = Shabbat.resetForTest()
 
     // ---- ported from test_shabbat.js ----
@@ -119,7 +119,7 @@ class ShabbatTest {
         assertFalse(Shabbat.url(Place(1.0, 2.0, "x", "x&y=1")).contains("tzid"))
         assertEquals("", Shabbat.url(Place(95.0, 2.0, "x", "auto")))
         assertEquals("", Shabbat.url(Place(Double.NaN, 2.0, "x", "auto")))
-        assertTrue(Shabbat.url(Place(32.0, 35.0, "x", "")).contains("latitude=32&longitude=35&M=on&b=18"))
+        assertTrue(Shabbat.url(Place(32.0, 35.0, "x", "")).contains("latitude=32&longitude=35&M=on&b=40"))   // Israel: moved to the town's custom
     }
 
     // ---- the brief's cases ----

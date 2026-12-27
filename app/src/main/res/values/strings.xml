@@ -17,6 +17,7 @@
     <string name="shabbat_shalom">Shabbat Shalom</string>
     <string name="shabbat_candles">Candle lighting</string>
     <string name="shabbat_havdalah">Havdalah %1$s</string>
+    <string name="shabbat_by">as in %1$s</string>
     <string name="sleep_off">Off</string>
     <string name="sleep_minutes">%1$d minutes</string>
     <string name="sleep_ask">To turn the TV off, Haven needs a permission. On the next screen, turn on Haven Home button watch.</string>

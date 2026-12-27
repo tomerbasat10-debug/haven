@@ -397,7 +397,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     }
 
     private fun bindCards(now: Long = System.currentTimeMillis()) {
-        cards.bind(if (settings.shabbat) shabbat else null, settings.shabbatLook, settings.clock24, settings.language, now, tz)
+        cards.bind(if (settings.shabbat) shabbat else null, settings.shabbatLook, settings.language, now, tz)
         dateColour()
     }
 

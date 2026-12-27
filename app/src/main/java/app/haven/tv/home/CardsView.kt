@@ -53,7 +53,7 @@ class CardsView(
 
     private var items: List<Item> = emptyList()
     private var data: Data? = null
-    private data class Data(val shabbat: ShabbatTimes?, val look: Boolean, val h24: Boolean, val lang: String?, val tz: TimeZone)
+    private data class Data(val shabbat: ShabbatTimes?, val look: Boolean, val lang: String?, val tz: TimeZone)
     private var renderedMinute = Long.MIN_VALUE
     /** How many times the cards were rebuilt (tests: a sync inside the same minute must not rebuild). */
     internal var renders = 0
@@ -84,17 +84,16 @@ class CardsView(
     /**
      * Shows the cards. [shabbat] is Shabbat.load's answer when HomeSettings.shabbat is on (null hides the card and the
      * look); [shabbatLook] is HomeSettings.shabbatLook.
-     * [h24] and [lang] are the clock and language settings; [now] and [tz] are the time and the home's zone.
+     * [lang] is the language setting; [now] and [tz] are the time and the home's zone. The hours are always 24 hour ones.
      */
     fun bind(
         shabbat: ShabbatTimes?,
         shabbatLook: Boolean,
-        h24: Boolean = false,
         lang: String? = null,
         now: Long = System.currentTimeMillis(),
         tz: TimeZone = TimeZone.getDefault(),
     ) {
-        val d = Data(shabbat, shabbatLook, h24, lang, tz)
+        val d = Data(shabbat, shabbatLook, lang, tz)
         if (d == data && now / 60_000L == renderedMinute) return   // nothing changed
         data = d
         render(now)
@@ -115,13 +114,8 @@ class CardsView(
         return if (on) SHABBAT_DATE else Color.WHITE
     }
 
-    private fun clock(ms: Long, h24: Boolean, tz: TimeZone): String {
-        val c = java.util.Calendar.getInstance(tz).also { it.timeInMillis = ms }
-        val h = c.get(java.util.Calendar.HOUR_OF_DAY)
-        val m = c.get(java.util.Calendar.MINUTE)
-        val mm = (if (m < 10) "0" else "") + m
-        return if (h24) (if (h < 10) "0" else "") + h + ":" + mm else "${if (h % 12 == 0) 12 else h % 12}:$mm ${if (h < 12) "AM" else "PM"}"
-    }
+    /** "16:06", whatever the clock setting: Shabbat times are published so, and AM/PM breaks a Hebrew line apart. */
+    private fun clock(ms: Long, tz: TimeZone): String = ClockText.format(ms, true, tz)
 
     private fun render(now: Long) {
         val d = data ?: return
@@ -135,8 +129,11 @@ class CardsView(
 
             val sh = d.shabbat
             if (sh != null && Shabbat.showCard(now, sh, d.tz.id)) {
-                val sub = listOfNotNull(txt.getString(R.string.shabbat_havdalah, clock(sh.havdalah, d.h24, d.tz)), sh.parasha?.takeIf { it.isNotEmpty() }).joinToString(" · ")
-                list += card("shabbat", txt.getString(R.string.shabbat_candles), clock(sh.candles, d.h24, d.tz), sub, false, tint = true, act = null)
+                val hebrew = languageOf(txt) in setOf("iw", "he")
+                val week = (if (hebrew) sh.hebrew ?: sh.parasha else sh.parasha)?.takeIf { it.isNotEmpty() }
+                val sub = listOfNotNull(txt.getString(R.string.shabbat_havdalah, clock(sh.havdalah, d.tz)), week).joinToString(" · ")
+                val nap = listOfNotNull(txt.getString(R.string.shabbat_candles), sh.town?.takeIf { hebrew }?.let { txt.getString(R.string.shabbat_by, it) }).joinToString(" · ")
+                list += card("shabbat", nap, clock(sh.candles, d.tz), sub, false, tint = true, rtl = txt.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL, act = null)
             }
             items = list
             for ((i, it) in list.withIndex()) {
@@ -150,7 +147,7 @@ class CardsView(
             // the look: the same test as app.js shabbatSync (setting on, look on, now between candle lighting and havdalah)
             val on = sh != null && d.look && Shabbat.lookOn(now, sh)
             if (on && sh != null) {
-                greeting.text = txt.getString(R.string.shabbat_shalom) + " · " + txt.getString(R.string.shabbat_havdalah, clock(sh.havdalah, d.h24, d.tz))
+                greeting.text = txt.getString(R.string.shabbat_shalom) + " · " + txt.getString(R.string.shabbat_havdalah, clock(sh.havdalah, d.tz))
             }
             shabbatLook(on)
             paint()
@@ -169,7 +166,7 @@ class CardsView(
     }
 
     /** The web's .ncard: a small caps line, a big line and a quiet line. */
-    private fun card(key: String, nap: String, big: String, quiet: String, focusable: Boolean, tint: Boolean = false, act: (() -> Unit)?): Item {
+    private fun card(key: String, nap: String, big: String, quiet: String, focusable: Boolean, tint: Boolean = false, rtl: Boolean = false, act: (() -> Unit)?): Item {
         val base = if (tint) Color.argb(92, 70, 36, 12) else Color.argb(82, 30, 20, 28)   // Shabbat: the web's candlelit glass
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -181,7 +178,10 @@ class CardsView(
         }
         val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         col.addView(label(nap.uppercase(), 1.1875f, 148, false))
-        col.addView(label(big, 1.8125f, 255, true).apply { setPadding(0, (0.375f * u).toInt(), 0, 0) })
+        col.addView(label(big, 1.8125f, 255, true).apply {
+            setPadding(0, (0.375f * u).toInt(), 0, 0)
+            if (rtl) gravity = Gravity.RIGHT   // digits alone would stay on the left, away from their Hebrew lines
+        })
         if (quiet.isNotEmpty()) col.addView(label(quiet, 1.3125f, 199, false))
         box.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val ring = GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = 1.875f * u; setStroke((0.1875f * u).toInt().coerceAtLeast(1), Color.WHITE) }

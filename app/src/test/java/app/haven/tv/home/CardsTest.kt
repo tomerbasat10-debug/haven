@@ -61,7 +61,7 @@ class CardsTest {
 
     @Test fun shabbatLookBetweenCandlesAndHavdalah() {
         val c = cards()
-        c.bind(friday, true, h24 = true, now = at(4, 18), tz = tz)
+        c.bind(friday, true, now = at(4, 18), tz = tz)
         assertTrue(c.lookOn)
         assertTrue(c.greetingShown)
         assertEquals("Shabbat Shalom · Havdalah 17:20", c.greetingText)
@@ -70,6 +70,24 @@ class CardsTest {
         c.bind(friday, true, now = at(5, 18), tz = tz)    // after havdalah: no card, no look
         assertTrue(c.cardKeys.isEmpty())
         assertFalse(c.lookOn)
+    }
+
+    private fun texts(v: View): List<String> = when (v) {
+        is android.widget.TextView -> listOf(v.text.toString())
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    /** 24 hour times without AM/PM, the parasha in Hebrew, and the town they are for when it is a neighbour. */
+    @Test fun hebrewCardReadsInOrder() {
+        val c = cards()
+        c.bind(friday.copy(hebrew = "פרשת וישלח", town = "רחובות"), true, "he", now = at(4, 12), tz = tz)
+        assertEquals(listOf("הדלקת נרות · לפי רחובות", "16:20", "הבדלה 17:20 · פרשת וישלח"), texts(c.shabbatCardView!!))
+        fun big() = ArrayList<View>().also { c.shabbatCardView!!.findViewsWithText(it, "16:20", View.FIND_VIEWS_WITH_TEXT) }.first() as android.widget.TextView
+        assertEquals(android.view.Gravity.RIGHT, big().gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK)
+        c.bind(friday.copy(hebrew = "פרשת וישלח"), true, "en", now = at(4, 12), tz = tz)
+        assertEquals(listOf("CANDLE LIGHTING", "16:20", "Havdalah 17:20 · Parashat Vayishlach"), texts(c.shabbatCardView!!))
+        assertTrue(big().gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK != android.view.Gravity.RIGHT)
     }
 
     @Test fun glowVisibleByDayWhenLookOnHiddenWhenOff() {

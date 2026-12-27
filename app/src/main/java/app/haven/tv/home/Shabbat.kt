@@ -10,11 +10,12 @@ import java.util.concurrent.Executors
 
 /**
  * This week's Shabbat as instants (epoch ms): candle lighting, havdalah, and the parasha name
- * (or the major holiday's name when the week has no parasha; null when neither).
+ * (or the major holiday's name when the week has no parasha; null when neither), also in Hebrew. [town] is the nearby
+ * town the times are for, when the place has none of its own.
  */
-data class ShabbatTimes(val candles: Long, val havdalah: Long, val parasha: String?)
+data class ShabbatTimes(val candles: Long, val havdalah: Long, val parasha: String?, val hebrew: String? = null, val town: String? = null)
 
-/** Port of tv-home/web/shabbat.js (Hebcal's Shabbat API) and app.js shabbatSync(). Data only: the view draws the words. */
+/** Port of tv-home/web/shabbat.js (Hebcal's Shabbat API) and app.js shabbatSync(); in Israel the hours are Mako's ([Mako]). Data only: the view draws the words. */
 object Shabbat {
     const val EVERY_MS = 60 * 60_000L
     private const val KEY = "shabbat"
@@ -29,17 +30,28 @@ object Shabbat {
     /** Tests swap in a direct executor so refreshes finish before load() returns. */
     internal var executor: Executor = io
 
-    internal fun resetForTest() { executor = io; inFlight = false }
+    internal fun resetForTest() { executor = io; inFlight = false; Mako.resetForTest() }
 
     private fun num(d: Double): String =
         java.math.BigDecimal.valueOf(Math.round(d * 10000) / 10000.0).stripTrailingZeros().toPlainString()
 
-    /** Hebcal's Shabbat link for the place, or "" when the place is off the map. Candle lighting 18 minutes, as the web asks. */
+    /**
+     * Hebcal's Shabbat link for the place, or "" when the place is off the map. Candle lighting 18 minutes before sunset,
+     * as the web asks. In Israel it asks for [ASKED] and [custom] moves it: asked for 18 there, Hebcal answers 20.
+     */
     fun url(p: Place): String {
         if (!p.lat.isFinite() || !p.lon.isFinite() || Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) return ""
         var q = "cfg=json&latitude=${num(p.lat)}&longitude=${num(p.lon)}&M=on"
         if (TZ_RE.matches(p.tz)) q += "&tzid=" + java.net.URLEncoder.encode(p.tz, "UTF-8")
-        return "https://www.hebcal.com/shabbat?$q&b=18"
+        return "https://www.hebcal.com/shabbat?$q&b=" + if (Mako.near(p).isEmpty()) 18 else ASKED
+    }
+
+    private const val ASKED = 40
+
+    /** Hebcal's times for [p] by the custom of its town: 40 minutes in Jerusalem, 30 in Haifa, about 18 elsewhere. */
+    private fun custom(p: Place, t: ShabbatTimes): ShabbatTimes {
+        val r = Mako.near(p).firstOrNull() ?: return t
+        return t.copy(candles = t.candles + (ASKED - r.before) * 60_000L, town = Mako.neighbour(p, r))
     }
 
     /** Hebcal's ISO time with its offset to epoch ms, or null (the offset is required, as on the web). */
@@ -76,19 +88,21 @@ object Shabbat {
         var to: Long? = null
         var parasha: String? = null
         var holiday: String? = null
+        var hebrew: String? = null
+        var holidayHebrew: String? = null
         for (i in 0 until minOf(items.length(), 60)) {
             val it = items.optJSONObject(i) ?: continue
             when (it.opt("category")) {
                 "candles" -> if (from == null) from = msOf(it.opt("date")) ?: Long.MIN_VALUE
                 "havdalah" -> if (from != null && to == null) to = msOf(it.opt("date")) ?: Long.MIN_VALUE
-                "parashat" -> if (parasha == null) parasha = text(it.opt("title"), 40)
-                "holiday" -> if (it.opt("subcat") == "major" && holiday == null) holiday = text(it.opt("title"), 40)
+                "parashat" -> if (parasha == null) { parasha = text(it.opt("title"), 40); hebrew = text(it.opt("hebrew"), 40) }
+                "holiday" -> if (it.opt("subcat") == "major" && holiday == null) { holiday = text(it.opt("title"), 40); holidayHebrew = text(it.opt("hebrew"), 40) }
             }
         }
         val f = from ?: return null
         val t = to ?: return null
         if (f == Long.MIN_VALUE || t == Long.MIN_VALUE || t <= f || t - f > 4 * DAY_MS) return null
-        ShabbatTimes(f, t, parasha ?: holiday)
+        ShabbatTimes(f, t, parasha ?: holiday, if (parasha != null) hebrew else holidayHebrew)
     }.getOrNull()
 
     /**
@@ -105,15 +119,20 @@ object Shabbat {
 
     internal fun toCache(p: Place, t: ShabbatTimes, at: Long): String =
         JSONObject().put("lat", p.lat).put("lon", p.lon).put("candles", t.candles).put("havdalah", t.havdalah)
-            .put("parasha", t.parasha ?: JSONObject.NULL).put("at", at).toString()
+            .put("parasha", t.parasha ?: JSONObject.NULL).put("hebrew", t.hebrew ?: JSONObject.NULL).put("town", t.town ?: JSONObject.NULL)
+            .put("v", SAVED).put("at", at).toString()
+
+    /** Times saved before Mako's hours (no "v") are not shown again. */
+    private const val SAVED = 2
 
     /** The saved times for [p] only, never a refresh (the native home's first frame). */
     fun cached(p: Place, cache: HomeCache): ShabbatTimes? = fromCache(p, cache.get(KEY))?.first
 
     private fun fromCache(p: Place, json: String?): Pair<ShabbatTimes, Long>? = runCatching {
         val o = JSONObject(json ?: return null)
-        if (o.getDouble("lat") != p.lat || o.getDouble("lon") != p.lon) null
-        else ShabbatTimes(o.getLong("candles"), o.getLong("havdalah"), if (o.isNull("parasha")) null else o.getString("parasha")) to o.getLong("at")
+        fun s(k: String) = if (o.isNull(k)) null else o.getString(k)
+        if (o.optInt("v") != SAVED || o.getDouble("lat") != p.lat || o.getDouble("lon") != p.lon) null
+        else ShabbatTimes(o.getLong("candles"), o.getLong("havdalah"), s("parasha"), s("hebrew"), s("town")) to o.getLong("at")
     }.getOrNull()
 
     private fun httpGet(u: String): String {
@@ -145,7 +164,7 @@ object Shabbat {
         synchronized(this) { if (inFlight) return cached; inFlight = true }
         executor.execute {
             try {
-                val fresh = runCatching { read(fetch(u)) }.getOrNull()
+                val fresh = runCatching { read(fetch(u)) }.getOrNull()?.let { custom(p, it) }?.let { Mako.refine(p, it) ?: it }
                 if (fresh != null) {
                     cache.put(KEY, toCache(p, fresh, now()))
                     runCatching { onFresh?.invoke(fresh) }
