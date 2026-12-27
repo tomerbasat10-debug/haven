@@ -9,6 +9,9 @@ enum class Background { AERIALS, SILK }
 /** The quick buttons the native home draws. The web's other ids (look, picture, ...) have no native twin and are dropped. */
 enum class Quick { SLEEP, INPUTS, SCREENSAVER, SCREEN_OFF }
 
+/** Someone who watches this TV: [id] stays when the name changes. */
+data class Person(val id: String, val name: String)
+
 data class Place(val lat: Double, val lon: Double, val name: String, val tz: String)
 
 /**
@@ -136,24 +139,74 @@ data class HomeSettings(
          * reorders them, always when alone, else only while pending (localPeopleOrder). With no bridge any more
          * the app is always alone; [alone] false is the old bridge case, kept for its tests.
          */
-        fun people(c: Context, alone: Boolean = true): List<String> = runCatching {
+        fun people(c: Context, alone: Boolean = true): List<String> = persons(c, alone).map { it.name }
+
+        /** The list [people] reads: the one kept on this TV, or config.json's. */
+        private fun peopleArray(c: Context, alone: Boolean): JSONArray? {
             val kept = pageObj(c, "tvhome.people.list")
             val keptArr = kept?.optJSONArray("people")
-            val arr = if (keptArr != null && (kept.optBoolean("pending", false) || alone)) keptArr
+            return if (keptArr != null && (kept.optBoolean("pending", false) || alone)) keptArr
             else config(c).optJSONArray("people") ?: keptArr
-            val list = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull {
-                val o = arr.optJSONObject(it) ?: return@mapNotNull null
-                val name = nonEmpty(o, "name") ?: return@mapNotNull null
-                (o.opt("id") as? String ?: name) to name
-            }
+        }
+
+        private fun person(o: JSONObject?): Person? = nonEmpty(o, "name")?.let { Person(o?.opt("id") as? String ?: it, it) }
+
+        /** [people] with their ids, for the settings to change one. */
+        fun persons(c: Context, alone: Boolean = true): List<Person> = runCatching {
+            val arr = peopleArray(c, alone)
+            val list = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i -> person(arr.optJSONObject(i))?.let { it.id to it.name } }
             val lo = pageObj(c, "tvhome.people.order")
             val ids = if (lo != null && (alone || lo.optBoolean("pending", false))) strings(lo.optJSONArray("ids")) else emptyList()
             val ordered = if (ids.isEmpty()) list else {
                 val by = list.toMap()
                 ids.filter { by.containsKey(it) }.map { it to by.getValue(it) } + list.filter { it.first !in ids }
             }
-            ordered.map { it.second }
+            ordered.map { Person(it.first, it.second) }
         }.getOrDefault(emptyList())
+
+        /** The people list with [change] applied, kept on this TV in the web's format; whatever else an entry holds stays. */
+        private fun changePeople(c: Context, change: (MutableList<JSONObject>) -> Unit) {
+            runCatching {
+                val arr = peopleArray(c, alone = true)
+                val list = if (arr == null) mutableListOf() else (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.toMutableList()
+                change(list)
+                val rec = (pageObj(c, "tvhome.people.list") ?: JSONObject()).put("people", JSONArray(list)).put("pending", true)
+                c.getSharedPreferences(PAGE, Context.MODE_PRIVATE).edit().putString("tvhome.people.list", rec.toString()).apply()
+            }
+        }
+
+        /** One line, no spaces around it: the top bar tells people apart by name. */
+        private fun clean(name: String) = name.replace(Regex("\\s+"), " ").trim()
+
+        /** Adds [name]. False, and nothing changes, when it is empty or already there. */
+        fun addPerson(c: Context, name: String): Boolean {
+            val n = clean(name)
+            if (n.isEmpty() || persons(c).any { it.name.equals(n, ignoreCase = true) }) return false
+            changePeople(c) { it.add(JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("name", n)) }
+            return true
+        }
+
+        /** Renames the person [id], who stays the one watching. False when the name is empty or someone else's. */
+        fun renamePerson(c: Context, id: String, name: String): Boolean {
+            val n = clean(name)
+            val all = persons(c)
+            val old = all.firstOrNull { it.id == id } ?: return false
+            if (n.isEmpty() || all.any { it.id != id && it.name.equals(n, ignoreCase = true) }) return false
+            // an entry with no id went by its name: it gets that as its id, so an order kept by it still holds
+            changePeople(c) { l -> l.firstOrNull { person(it)?.id == id }?.put("id", id)?.put("name", n) }
+            if (who(c) == old.name) setWho(c, n)
+            return true
+        }
+
+        fun removePerson(c: Context, id: String) {
+            val old = persons(c).firstOrNull { it.id == id } ?: return
+            changePeople(c) { l -> l.removeAll { person(it)?.id == id } }
+            if (who(c) == old.name) setWho(c, "")
+        }
+
+        /** The home's place (weather, Shabbat times); null: none, or config.json's. */
+        fun setPlace(c: Context, t: Town?) = write(c, "place",
+            t?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("name", it.name).put("timezone", it.tz) })
 
         /**
          * Sets [key] of the web's settings (tvhome.settings's "s") to [value]: a String, Boolean or List<String>, or null

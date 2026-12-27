@@ -26,13 +26,19 @@ import app.haven.tv.R
  */
 class SettingsPanel(c: Context, private val u: Float, private val model: () -> SettingsModel) : FrameLayout(c) {
 
-    /** One level: the root (no topic, no list), a topic's page, or the option list [sub] opened from row [opener]. */
-    private data class Screen(val topic: Topic? = null, val sub: String? = null, val opener: String? = null, var focus: String = "")
+    /** One level: the root (no topic, no list), a topic's page, the option list [sub], or the typing page [input], opened from row [opener]. */
+    private data class Screen(val topic: Topic? = null, val sub: String? = null, val opener: String? = null, var focus: String = "", val input: String? = null)
 
     private val stack = ArrayList<Screen>()
     private var rows: List<Row> = emptyList()
+    /** The focused row; -1 is the text field above them (typing pages only). */
     private var index = 0
     private var armed = false
+    /** The typing page's towns found, and what is said under the field ("Searching", no match, a name already there). */
+    private var towns: List<Town> = emptyList()
+    private var note = ""
+    /** Bumped when a page opens or another search starts, so a late answer is not shown. */
+    private var searches = 0
 
     var onClosed: (() -> Unit)? = null
     val isShowing: Boolean get() = visibility == View.VISIBLE
@@ -56,6 +62,17 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         setPadding(side + (1.25f * u).toInt(), 0, side + (1.25f * u).toInt(), (1.625f * u).toInt())
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
+    }
+    internal val field = android.widget.EditText(c).apply {
+        setTextColor(Color.WHITE)
+        setHintTextColor(Color.argb(128, 255, 255, 255))
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.875f * u)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setPadding((1.375f * u).toInt(), 0, (1.375f * u).toInt(), 0)
+        setSingleLine()
+        filters = arrayOf(android.text.InputFilter.LengthFilter(40))
+        visibility = View.GONE
+        setOnEditorActionListener { _, _, e -> if (e == null) submit(); true }   // a real Enter key comes through handle()
     }
     private val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
     private val scroll = ScrollView(c).apply {
@@ -81,6 +98,7 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         clipChildren = false
         addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         card.addView(titleView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        card.addView(field, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (5.25f * u).toInt()).apply { setMargins(side, (0.5f * u).toInt(), side, (0.5f * u).toInt()) })
         card.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         card.addView(hint, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val m = (2.5f * u).toInt()
@@ -116,6 +134,8 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
 
     fun close() {
         if (visibility == View.GONE) return
+        keyboard(false)
+        searches++
         visibility = View.GONE
         armed = false
         if (app.haven.tv.Updater.nativeListener === updates) app.haven.tv.Updater.nativeListener = null
@@ -125,6 +145,9 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
     fun handle(e: KeyEvent): Boolean {
         val k = e.keyCode
         val ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
+        // the field has the keys: letters, delete, Left and Right (a keyboard, or a phone as the remote) are its own
+        val walk = k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE
+        if (index < 0 && !ok && !walk) { field.dispatchKeyEvent(e); return true }
         if (e.action == KeyEvent.ACTION_DOWN) {
             when {
                 ok -> if (e.repeatCount == 0) armed = true
@@ -134,14 +157,14 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
             }
         } else if (e.action == KeyEvent.ACTION_UP && ok && armed) {
             armed = false
-            activate()
+            if (index >= 0) activate() else if (k == KeyEvent.KEYCODE_DPAD_CENTER) keyboard(true) else submit()
         }
         return true
     }
 
     private fun move(d: Int) {
-        val n = (index + d).coerceIn(0, maxOf(0, rows.size - 1))
-        if (n == index) return
+        val n = (index + d).coerceIn(if (stack.last().input != null) -1 else 0, maxOf(0, rows.size - 1))
+        if (n == index || n >= rows.size) return
         index = n
         paint()
         reveal()
@@ -149,8 +172,38 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
 
     private fun back() {
         if (stack.size <= 1) { close(); return }
-        stack.removeAt(stack.size - 1)
+        up(1)
+    }
+
+    private fun up(levels: Int) {
+        repeat(minOf(levels, stack.size - 1)) { stack.removeAt(stack.size - 1) }
         render(slide = -1)
+    }
+
+    private fun keyboard(on: Boolean) {
+        val im = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager ?: return
+        if (on) { field.requestFocus(); im.showSoftInput(field, 0) } else im.hideSoftInputFromWindow(windowToken, 0)
+    }
+
+    /** The keyboard's Done or Search, or Enter: the text is the answer, or a town to look for. */
+    private fun submit() {
+        val id = stack.lastOrNull()?.input ?: return
+        val typed = field.text.toString().trim()
+        if (typed.isEmpty()) return
+        keyboard(false)
+        val m = model()
+        if (!m.input(id).search) { go(m.submit(id, typed), null); return }
+        val mine = ++searches
+        towns = emptyList(); note = m.searching()
+        render(slide = 0)
+        m.findTown(typed) { found, say ->
+            post {
+                if (mine != searches || !isShowing) return@post
+                towns = found; note = say
+                stack.last().focus = if (found.isEmpty()) "" else "f:0"   // OK takes the first one
+                render(slide = 0)
+            }
+        }
     }
 
     private fun activate() {
@@ -158,21 +211,48 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         val here = stack.last()
         here.focus = row.id
         val m = model()
-        val nav = runCatching { if (here.sub != null) m.pick(here.sub, row.id) else m.press(row.id) }.getOrDefault(Nav.Stay)
+        go(runCatching {
+            when {
+                here.input != null && row.id.startsWith("f:") -> m.chooseTown(towns[row.id.substringAfter(':').toInt()], 2)
+                here.input != null -> if (row.id.startsWith("say:")) m.submit(here.input, row.label) else Nav.Stay
+                here.sub != null -> m.pick(here.sub, row.id)
+                else -> m.press(row.id)
+            }
+        }.getOrDefault(Nav.Stay), row)
+    }
+
+    private fun go(nav: Nav, row: Row?) {
         when (nav) {
             Nav.Stay -> render(slide = 0)
+            is Nav.Back -> up(nav.levels)
+            is Nav.Say -> { note = nav.text; render(slide = 0) }
+            is Nav.Input -> {
+                val page = model().input(nav.id)
+                stack.add(Screen(input = nav.id, opener = row?.id))
+                searches++
+                towns = emptyList(); note = ""
+                field.setText(page.text)
+                field.setSelection(field.text.length)
+                field.hint = page.hint
+                field.imeOptions = (if (page.search) android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH else android.view.inputmethod.EditorInfo.IME_ACTION_DONE) or
+                    android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                render(slide = 1)
+                if (page.typeNow) post { if (isShowing && stack.last().input == nav.id) keyboard(true) }
+            }
             Nav.Close -> close()
-            is Nav.Sub -> { stack.add(Screen(sub = nav.rowId, opener = row.id)); render(slide = 1) }
+            is Nav.Sub -> { stack.add(Screen(sub = nav.rowId, opener = row?.id)); render(slide = 1) }
             is Nav.Page -> {
                 // a pick that ends its list returns to the page that opened it; otherwise the page opens
                 val at = stack.indexOfLast { it.topic == nav.topic && it.sub == null }
                 if (at >= 0) { while (stack.size > at + 1) stack.removeAt(stack.size - 1); render(slide = -1) }
-                else { stack.add(Screen(topic = nav.topic, opener = row.id)); render(slide = 1) }
+                else { stack.add(Screen(topic = nav.topic, opener = row?.id)); render(slide = 1) }
             }
         }
     }
 
     private fun rowsOf(s: Screen, m: SettingsModel): List<Row> = when {
+        s.input != null -> towns.mapIndexed { i, x -> Row("f:$i", Kind.OPTION, x.name, x.detail) } +
+            listOfNotNull(Row("note", Kind.INFO, note).takeIf { note.isNotEmpty() }) + m.input(s.input).rows
         s.sub != null -> m.sub(s.sub)
         s.topic != null -> m.page(s.topic)
         else -> m.root()
@@ -183,13 +263,16 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         val m = model()
         val here = stack.last()
         rows = runCatching { rowsOf(here, m) }.getOrDefault(emptyList())
-        index = rows.indexOfFirst { it.id == here.focus }.takeIf { it >= 0 } ?: 0
+        index = rows.indexOfFirst { it.id == here.focus }.takeIf { it >= 0 } ?: if (here.input != null) -1 else 0
         val text = localized(context, HomeSettings.read(context).language)
         val rtl = text.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
         card.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         // Haven's language, not the TV's, and not the first letter: the Hebrew hint starts with "OK"
         titleView.textDirection = if (rtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
         hint.textDirection = titleView.textDirection
+        field.visibility = if (here.input != null) View.VISIBLE else View.GONE
+        field.gravity = (if (rtl) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
+        if (here.input == null) keyboard(false)
         titleView.text = if (stack.size == 1) text.getString(R.string.set_title) else {
             val parent = stack[stack.size - 2]
             runCatching { rowsOf(parent, m).firstOrNull { it.id == here.opener }?.label }.getOrNull() ?: ""
@@ -262,6 +345,13 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
     }
 
     private fun paint() {
+        val typing = index < 0
+        if (typing) field.requestFocus() else if (findFocus() !== this) requestFocus()
+        field.background = GradientDrawable().apply {
+            cornerRadius = 1.375f * u
+            setColor(Color.argb(if (typing) 51 else 26, 255, 255, 255))
+            if (typing) setStroke((0.1875f * u).toInt(), Color.WHITE)
+        }
         for (i in 0 until list.childCount) {
             val v = list.getChildAt(i)
             val h = v.tag as? Holder ?: continue

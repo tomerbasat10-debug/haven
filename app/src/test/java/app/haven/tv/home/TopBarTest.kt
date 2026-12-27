@@ -164,4 +164,18 @@ class TopBarTest {
         val t = out.first() as android.widget.TextView
         assertTrue("shadow radius ${t.shadowRadius}", t.shadowRadius > 0f)
     }
+
+    /** The one watching is a white pill already: with the remote on it, it must still look different. */
+    @Test fun theOneWatchingShowsTheRemoteOnThem() {
+        val b = bar()
+        val host = android.widget.LinearLayout(ctx).apply { addView(View(ctx).apply { isFocusable = true; isFocusableInTouchMode = true }, 1, 1); addView(b) }
+        b.bind(listOf("Dad", "Sam"), "Dad", listOf(Quick.SLEEP), null, null, false)
+        lay(host)
+        fun dad() = ArrayList<View>().also { b.findViewsWithText(it, "Dad", View.FIND_VIEWS_WITH_TEXT) }.first().background
+        host.getChildAt(0).requestFocus()
+        assertTrue(dad() is android.graphics.drawable.GradientDrawable)
+        b.requestFocus()
+        val on = dad() as android.graphics.drawable.LayerDrawable
+        assertTrue("a gap between the ring and the pill", on.getLayerInsetLeft(1) > 0)
+    }
 }

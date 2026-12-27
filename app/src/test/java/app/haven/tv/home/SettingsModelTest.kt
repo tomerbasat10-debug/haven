@@ -56,7 +56,7 @@ class SettingsModelTest {
     @Test fun noRowLeadsToTheWeb() {
         val model = model()
         val ids = (model.root() + Topic.values().flatMap { model.page(it) } + listOf("quick", "lang", "background", "hidden").flatMap { model.sub(it) }).map { it.id }
-        assertTrue(ids.none { it in setOf("place", "edit", "phone", "help", "designs", "advanced") })
+        assertTrue(ids.none { it in setOf("edit", "phone", "help", "designs", "advanced") })
     }
 
     @Test fun rootHasEightTopicsInOrder() {
@@ -197,8 +197,75 @@ class SettingsModelTest {
     @Test fun pagesHaveTheirRows() {
         val m = model()
         assertEquals(listOf("background", "quality", "clock", "lighter"), m.page(Topic.LOOK).map { it.id })
-        assertEquals(listOf("units"), m.page(Topic.WEATHER).map { it.id })
+        assertEquals(listOf("place", "units"), m.page(Topic.WEATHER).map { it.id })
         assertEquals(listOf("hidden", "howto"), m.page(Topic.APPS).map { it.id })
         assertEquals(listOf("wake", "updates", "updates_auto", "android", "version"), m.page(Topic.TV).map { it.id })
+    }
+
+    // ---- the place and the people (27 Dec) ----
+
+    @Test fun aReadyTownIsOnePress() {
+        st("""{"lang":"he","shabbat":true}""")
+        val m = model()
+        assertEquals(Nav.Sub("place"), m.press("place"))
+        val haifa = m.sub("place").first { it.label == "חיפה" }
+        assertEquals(Nav.Back(1), m.pick("place", haifa.id))
+        assertEquals(Place(32.81303, 34.99928, "חיפה", "Asia/Jerusalem"), HomeSettings.read(ctx).weather)
+        assertTrue("other settings stay", HomeSettings.read(ctx).shabbat)
+        assertEquals(listOf(haifa.id), m.sub("place").filter { it.checked }.map { it.id })
+        assertEquals("חיפה", m.page(Topic.SHABBAT).first { it.id == "place" }.value)
+        assertTrue("changed" in env.calls)
+        assertEquals(Nav.Back(1), m.pick("place", "none"))
+        assertEquals(null, HomeSettings.read(ctx).weather)
+        assertEquals(listOf("none"), m.sub("place").filter { it.checked }.map { it.id })
+    }
+
+    /** Elsewhere the ready list is no help: the search, what is chosen, and nothing. */
+    @Test fun outsideIsraelOnlyTheSearchIsOffered() {
+        val zone = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/London"))
+            st("""{"lang":"en"}""")
+            val m = model()
+            assertEquals(listOf("find", "none"), m.sub("place").map { it.id })
+            assertEquals(Nav.Input("find"), m.pick("place", "find"))
+            m.chooseTown(Town("Leeds", "England", 53.79648, -1.54785, "Europe/London"), 2)
+            assertEquals(listOf("find", "now", "none"), m.sub("place").map { it.id })
+            assertEquals("Leeds", m.sub("place")[1].label)
+        } finally { java.util.TimeZone.setDefault(zone) }
+    }
+
+    @Test fun peopleAreAddedRenamedAndRemoved() {
+        val m = model()
+        assertEquals(listOf("person_add", "people_two"), m.page(Topic.PEOPLE).map { it.id })
+        assertEquals(Nav.Input("person_add"), m.press("person_add"))
+        assertEquals(Nav.Back(1), m.submit("person_add", "  Dad "))
+        assertEquals(Nav.Back(1), m.submit("person_add", "Noa"))
+        assertEquals("the same name again", Nav.Say("This name is already on the list"), m.submit("person_add", "dad"))
+        assertEquals(listOf("Dad", "Noa"), HomeSettings.people(ctx))
+        assertFalse("Dad is not offered again", m.input("person_add").rows.any { it.label == "Dad" })
+        HomeSettings.setWho(ctx, "Noa")
+        val noa = m.page(Topic.PEOPLE).first { it.label == "Noa" }.id
+        assertEquals(Nav.Sub(noa), m.press(noa))
+        val rename = m.pick(noa, "rename") as Nav.Input
+        assertEquals("Noa", m.input(rename.id).text)
+        assertEquals(Nav.Back(2), m.submit(rename.id, "Noa B"))
+        assertEquals(listOf("Dad", "Noa B"), HomeSettings.people(ctx))
+        assertEquals("still the one watching", "Noa B", HomeSettings.who(ctx))
+        assertEquals(Nav.Back(1), m.pick(noa, "remove"))
+        assertEquals(listOf("Dad"), HomeSettings.people(ctx))
+        assertEquals(null, HomeSettings.who(ctx))
+    }
+
+    /** People from before (the web's list, some with no id, an order kept): a change keeps the rest as it was. */
+    @Test fun aChangeKeepsTheOtherPeopleAsTheyWere() {
+        val page = ctx.getSharedPreferences("page", Context.MODE_PRIVATE)
+        page.edit().putString("tvhome.people.list", """{"people":[{"id":"p1","name":"A","colour":"red"},{"name":"B"}],"pending":false}""")
+            .putString("tvhome.people.order", """{"ids":["B","p1"]}""").commit()
+        assertEquals(listOf("B", "A"), HomeSettings.people(ctx))
+        assertTrue(HomeSettings.renamePerson(ctx, "B", "Beth"))
+        assertTrue(HomeSettings.addPerson(ctx, "C"))
+        assertEquals(listOf("Beth", "A", "C"), HomeSettings.people(ctx))
+        assertTrue(page.getString("tvhome.people.list", "")!!.contains("\"colour\":\"red\""))
     }
 }

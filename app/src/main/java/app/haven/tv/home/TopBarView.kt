@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -209,6 +210,7 @@ class TopBarView(
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val p = (0.375f * u).toInt()
             setPadding(p, p, p, p)
+            clipToPadding = false   // the one with the remote grows a little past it
             background = glass(u, 2f * u)
         }
         val out = ArrayList<Entry>()
@@ -225,10 +227,16 @@ class TopBarView(
             out += Entry(Kind.PERSON, n, tv) { focused ->
                 val selected = n == current
                 tv.setTextColor(if (selected) Color.parseColor("#111111") else if (focused) Color.WHITE else Color.argb(199, 255, 255, 255))
-                tv.background = GradientDrawable().apply {
+                val fill = GradientDrawable().apply {
                     cornerRadius = 1.5f * u
                     setColor(if (selected) Color.WHITE else if (focused) Color.argb(41, 255, 255, 255) else Color.TRANSPARENT)
                     if (focused && !selected) setStroke(ring(true), Color.WHITE)
+                }
+                // a white ring cannot be seen on the white pill: the pill steps inside it, with a gap between them
+                tv.background = if (!focused || !selected) fill else LayerDrawable(arrayOf(
+                    GradientDrawable().apply { cornerRadius = 1.5f * u; setStroke(ring(true), Color.WHITE) }, fill)).apply {
+                    val gap = 2 * ring(true)
+                    setLayerInset(1, gap, gap, gap, gap)
                 }
                 tv.animate().cancel()
                 tv.scaleX = if (focused) 1.08f else 1f; tv.scaleY = tv.scaleX

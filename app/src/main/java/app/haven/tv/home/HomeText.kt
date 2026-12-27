@@ -25,6 +25,10 @@ internal fun localized(c: Context, lang: String?): Context {
     }.getOrDefault(c)
 }
 
+/** The language [c]'s texts are in ("iw", "en"); Configuration.locales needs Android 7. */
+@Suppress("DEPRECATION")
+internal fun languageOf(c: Context): String = c.resources.configuration.locale.language
+
 /** Night glass: rgba(30, 20, 28, 0.32) with the web's thin pink-white edge (the web blurs behind it, this does not). */
 internal fun glass(u: Float, radius: Float, tint: Int = Color.argb(82, 30, 20, 28)): GradientDrawable = GradientDrawable().apply {
     setColor(tint)

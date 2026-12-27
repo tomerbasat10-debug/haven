@@ -425,8 +425,8 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     private fun loadRemote() {
         val p = settings.weather
         if (p == null) { weather = null; shabbat = null; return }
-        weather = Weather.load(a, p, cache, onFresh = { n -> main.post { if (alive()) { weather = n; runCatching { bindTop() } } } })
-        shabbat = if (settings.shabbat) Shabbat.load(p, cache, onFresh = { t -> main.post { if (alive()) { shabbat = t; runCatching { bindCards() } } } }) else null
+        weather = Weather.load(a, p, cache, onFresh = { n -> main.post { if (alive()) { if (settings.weather == p) { weather = n; runCatching { bindTop() } } else loadRemote() } } })   // the place changed meanwhile: its own
+        shabbat = if (settings.shabbat) Shabbat.load(p, cache, onFresh = { t -> main.post { if (alive()) { if (settings.weather == p) { shabbat = t; runCatching { bindCards() } } else loadRemote() } } }) else null
         runCatching { bindTop() }
     }
 

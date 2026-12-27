@@ -113,6 +113,7 @@
             android:excludeFromRecents="true"
             android:resizeableActivity="false"
             android:screenOrientation="landscape"
+            android:windowSoftInputMode="stateHidden|adjustNothing"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale|locale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -99,7 +99,7 @@ class SettingsPanelTest {
         press(p, KeyEvent.KEYCODE_DPAD_DOWN)
         press(p, KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals("Weather", p.title)
-        assertEquals(listOf("units"), p.rowIds)
+        assertEquals(listOf("place", "units"), p.rowIds)
         press(p, KeyEvent.KEYCODE_BACK)
         assertEquals("Settings", p.title)
         assertEquals("weather", p.focusedId)
@@ -187,7 +187,7 @@ class SettingsPanelTest {
     @Test fun hebrewTitleAndHintSitOnTheRight() {
         HomeSettings.write(ctx, "lang", "he")
         val p = panel()
-        val all = (0 until p.card.childCount).map { p.card.getChildAt(it) }.filterIsInstance<android.widget.TextView>()
+        val all = (0 until p.card.childCount).map { p.card.getChildAt(it) }.filterIsInstance<android.widget.TextView>().filter { it !== p.field }
         assertEquals("title and hint", 2, all.size)
         for (v in all) assertEquals("\"${v.text}\" ends at the right", (v.width - v.paddingLeft - v.paddingRight).toFloat(), v.layout.getLineRight(0), 1.5f)
     }
@@ -205,5 +205,99 @@ class SettingsPanelTest {
         assertEquals("look", p.focusedId)
         repeat(20) { press(p, KeyEvent.KEYCODE_DPAD_DOWN) }
         assertEquals("tv", p.focusedId)
+    }
+
+    private fun ok(p: SettingsPanel) = press(p, KeyEvent.KEYCODE_DPAD_CENTER)
+    private fun down(p: SettingsPanel, n: Int = 1) = repeat(n) { press(p, KeyEvent.KEYCODE_DPAD_DOWN) }
+    private fun idle() = org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+    /** The panel on a real screen: posted work and the focus need a window. */
+    private fun onScreen(): SettingsPanel {
+        val a = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        return SettingsPanel(a, homeUnit(ctx)) { SettingsModel(ctx, Env()) }.also { a.setContentView(it); it.open(); idle() }
+    }
+
+    private val answer = """{"results":[
+        {"name":"Leeds","latitude":53.79648,"longitude":-1.54785,"feature_code":"PPLA2","timezone":"Europe/London","admin1":"England","country":"United Kingdom"},
+        {"name":"Leeds Airport","latitude":53.8,"longitude":-1.6,"feature_code":"AIRP","timezone":"Europe/London"},
+        {"name":"Leeds","latitude":33.5,"longitude":-86.5,"feature_code":"PPL","timezone":"America/Chicago","admin1":"Alabama","country":"United States"}]}"""
+
+    @Test fun aTownIsTypedFoundAndChosen() {
+        val asked = ArrayList<String>()
+        Places.executor = java.util.concurrent.Executor { it.run() }
+        Places.fetch = { asked += it; answer }
+        try {
+            val p = onScreen()
+            down(p); ok(p); ok(p); ok(p); idle()   // Weather, Place, Search
+            assertEquals("Search for a city", p.title)
+            assertEquals("the field has the keys", "", p.focusedId)
+            assertTrue(p.field.hasFocus())
+            p.field.setText("leeds")
+            p.field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH); idle()
+            assertTrue(asked.single(), "name=leeds" in asked.single())
+            assertEquals("towns only", listOf("f:0", "f:1"), p.rowIds)
+            assertEquals("f:0", p.focusedId)
+            assertFalse("OK is the row's now", p.field.hasFocus())
+            down(p); ok(p)
+            assertEquals("back on Weather", "Weather", p.title)
+            assertEquals(Place(33.5, -86.5, "Leeds", "America/Chicago"), HomeSettings.read(ctx).weather)
+        } finally { Places.resetForTest() }
+    }
+
+    @Test fun aSearchWithNoAnswerSaysWhyAndCanBeTriedAgain() {
+        Places.executor = java.util.concurrent.Executor { it.run() }
+        try {
+            for ((reply, said) in listOf<Pair<(String) -> String, String>>(
+                { _: String -> """{"generationtime_ms":0.05}""" } to "No city with that name",
+                { _: String -> throw java.io.IOException("offline") } to "No answer from the internet. Try again")) {
+                Places.fetch = reply
+                val p = onScreen()
+                down(p); ok(p); ok(p); ok(p); idle()
+                p.field.setText("zzz")
+                press(p, KeyEvent.KEYCODE_ENTER); idle()   // a real keyboard
+                assertEquals(listOf(said), texts(p.rowView("note")).filter { it.isNotEmpty() })
+                assertTrue("still typing", p.field.hasFocus())
+                p.close()
+            }
+        } finally { Places.resetForTest() }
+    }
+
+    /** An answer that comes after Back must not open over another page. */
+    @Test fun aLateAnswerIsDropped() {
+        var run: Runnable? = null
+        Places.executor = java.util.concurrent.Executor { run = it }
+        Places.fetch = { answer }
+        try {
+            val p = onScreen()
+            down(p); ok(p); ok(p); ok(p); idle()
+            p.field.setText("leeds"); press(p, KeyEvent.KEYCODE_ENTER)
+            press(p, KeyEvent.KEYCODE_BACK)
+            press(p, KeyEvent.KEYCODE_BACK)
+            run!!.run(); idle()
+            assertEquals("Weather", p.title)
+            assertEquals(listOf("place", "units"), p.rowIds)
+        } finally { Places.resetForTest() }
+    }
+
+    @Test fun aPersonIsAddedWithNoTypingOrTyped() {
+        val p = onScreen()
+        down(p, 5); ok(p); ok(p); idle()
+        assertEquals("Add a person", p.title)
+        assertTrue(p.field.hasFocus())
+        down(p); ok(p)                               // the first ready name
+        assertEquals("People", p.title)
+        assertEquals(listOf("Dad"), HomeSettings.people(ctx))
+        down(p); if (p.focusedId != "person_add") press(p, KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals("person_add", p.focusedId)
+        ok(p); idle()
+        assertEquals("the field starts empty", "", p.field.text.toString())
+        key(p, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_N); key(p, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_N)
+        assertEquals("letters reach the field", "n", p.field.text.toString())
+        p.field.setText("dad"); press(p, KeyEvent.KEYCODE_ENTER); idle()
+        assertTrue(texts(p.rowView("note")).contains("This name is already on the list"))
+        p.field.setText("Noa"); press(p, KeyEvent.KEYCODE_ENTER); idle()
+        assertEquals(listOf("Dad", "Noa"), HomeSettings.people(ctx))
+        assertEquals(View.GONE, p.field.visibility)
+        assertTrue("the panel has the keys again", p.isFocused)
     }
 }

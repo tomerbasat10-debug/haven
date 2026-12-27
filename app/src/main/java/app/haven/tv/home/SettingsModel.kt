@@ -16,7 +16,19 @@ sealed class Nav {
     data class Page(val topic: Topic) : Nav()
     data class Sub(val rowId: String) : Nav()
     object Close : Nav()
+    /** [levels] up: a choice that ends its list. */
+    data class Back(val levels: Int = 1) : Nav()
+    /** The page [id] where something is typed ([SettingsModel.input]). */
+    data class Input(val id: String) : Nav()
+    /** Stay, and say [text] under what was typed. */
+    data class Say(val text: String) : Nav()
 }
+
+/**
+ * A page with a text field. [typeNow]: the keyboard opens with it. [rows]: ready answers under the field.
+ * [search]: what is typed is a town to look for ([Places]), rather than an answer.
+ */
+data class InputPage(val hint: String, val text: String = "", val typeNow: Boolean = true, val rows: List<Row> = emptyList(), val search: Boolean = false)
 
 /** What the settings do outside the stored settings: MainActivity's, faked in tests. */
 interface SettingsEnv {
@@ -72,6 +84,67 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
     private fun hiddenCount(n: Int) = if (n == 0) s(R.string.set_none) else s(R.string.set_hidden_count, n)
     private fun placeName(h: HomeSettings) = h.weather?.name?.takeIf { it.isNotEmpty() } ?: s(R.string.set_place_none)
 
+    private fun placeRow(h: HomeSettings) = Row("place", Kind.CHOICE, s(R.string.set_place), placeName(h))
+
+    private val hebrew: Boolean get() = languageOf(t) in setOf("iw", "he")
+
+    /** Israel's towns, for a home that is there or speaks Hebrew; anywhere else the search is the way. */
+    private fun towns(): List<Town> =
+        if (hebrew || java.util.TimeZone.getDefault().id in setOf("Asia/Jerusalem", "Asia/Tel_Aviv", "Israel")) Places.israel(hebrew) else emptyList()
+
+    private fun Place.near(t: Town) = Math.abs(lat - t.lat) < 0.01 && Math.abs(lon - t.lon) < 0.01
+
+    private fun places(h: HomeSettings): List<Row> {
+        val now = h.weather
+        val list = towns()
+        return listOfNotNull(
+            Row("find", Kind.CHOICE, s(R.string.set_place_find)),
+            // one found by the search, or set some other way
+            now?.takeIf { p -> list.none { p.near(it) } }?.let { Row("now", Kind.OPTION, it.name, checked = true) },
+        ) + list.mapIndexed { i, x -> Row("t:$i", Kind.OPTION, x.name, checked = now?.near(x) == true) } +
+            Row("none", Kind.OPTION, s(R.string.set_place_none), checked = now == null)
+    }
+
+    /** The page [id] opened by [Nav.Input]. */
+    fun input(id: String): InputPage = when {
+        id == "find" -> InputPage(s(R.string.set_place_type), search = true)
+        id == "person_add" -> {
+            val there = HomeSettings.people(c)
+            InputPage(s(R.string.set_person_name), typeNow = false,
+                rows = PERSONS.map { s(it) }.filter { it !in there }.map { Row("say:$it", Kind.OPTION, it) })
+        }
+        id.startsWith("rename:") -> InputPage(s(R.string.set_person_name), text = personName(id.substringAfter(':')))
+        else -> InputPage("")
+    }
+
+    private fun personName(id: String) = HomeSettings.persons(c).firstOrNull { it.id == id }?.name ?: ""
+
+    /** [text] was typed on the page [id] (or picked from its ready answers). */
+    fun submit(id: String, text: String): Nav {
+        if (text.isBlank()) return Nav.Stay
+        val done = when {
+            id == "person_add" -> HomeSettings.addPerson(c, text)
+            id.startsWith("rename:") -> HomeSettings.renamePerson(c, id.substringAfter(':'), text)
+            else -> return Nav.Stay
+        }
+        if (!done) return Nav.Say(s(R.string.set_person_taken))
+        env.changed()
+        return Nav.Back(if (id == "person_add") 1 else 2)   // a new name: past the person's own page, to the list
+    }
+
+    /** Looks for the town [name]; [done] gets the towns and what to say when there are none. Not on the main thread. */
+    fun findTown(name: String, done: (List<Town>, String) -> Unit) {
+        val none = s(R.string.set_place_nothing); val net = s(R.string.set_place_net)
+        Places.search(name, languageOf(t)) { l -> done(l ?: emptyList(), if (l == null) net else if (l.isEmpty()) none else "") }
+    }
+    fun searching(): String = s(R.string.set_place_searching)
+
+    fun chooseTown(town: Town?, levels: Int): Nav {
+        HomeSettings.setPlace(c, town)
+        env.changed()
+        return Nav.Back(levels)
+    }
+
     fun root(): List<Row> {
         val h = st
         val quickOn = QUICK.filter { it.second in h.quick }.map { s(quickLabel(it.second)) }
@@ -100,6 +173,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
                 Row("lighter", Kind.TOGGLE, s(R.string.set_lighter), h.lighterChosen?.let { onOff(it) } ?: s(R.string.set_auto)),
             )
             Topic.WEATHER -> listOf(
+                placeRow(h),
                 Row("units", Kind.TOGGLE, s(R.string.set_units), s(if (h.fahrenheit) R.string.set_fahrenheit else R.string.set_celsius)),
             )
             Topic.APPS -> listOf(
@@ -110,8 +184,15 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
             Topic.SHABBAT -> listOf(
                 Row("shabbat_mode", Kind.TOGGLE, s(R.string.set_shabbat_mode), onOff(h.shabbat)),
                 Row("shabbat_look", Kind.TOGGLE, s(R.string.set_shabbat_look), onOff(h.shabbatLook)),
+                placeRow(h),   // the times are this place's: without one there is no card
             )
-            Topic.PEOPLE -> HomeSettings.people(c).map { Row("p:$it", Kind.INFO, it) }
+            Topic.PEOPLE -> {
+                val all = HomeSettings.persons(c)
+                all.map { Row("p:${it.id}", Kind.CHOICE, it.name) } + listOfNotNull(
+                    Row("person_add", Kind.ACTION, s(R.string.set_person_add)),
+                    Row("people_two", Kind.INFO, s(R.string.set_people_two)).takeIf { all.size < 2 },
+                )
+            }
             Topic.LANGUAGE -> sub("lang")
             Topic.TV -> {
                 val u = upd()
@@ -141,7 +222,11 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
                 HomeSettings.stList(c, "hidden_apps").map { Row(it, Kind.OPTION, labels[it] ?: it, checked = true) }
             }
             "lang" -> LANGS.map { (id, name) -> Row(id, Kind.OPTION, name, checked = id == h.language) }
-            else -> emptyList()
+            "place" -> places(h)
+            else -> if (rowId.startsWith("p:")) listOf(
+                Row("rename", Kind.CHOICE, s(R.string.set_person_rename)),
+                Row("remove", Kind.ACTION, s(R.string.set_person_remove)),
+            ) else emptyList()
         }
     }
 
@@ -157,7 +242,8 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
             "people" -> Nav.Page(Topic.PEOPLE)
             "language" -> Nav.Sub("lang")
             "tv" -> Nav.Page(Topic.TV)
-            "background", "hidden" -> Nav.Sub(rowId)
+            "background", "hidden", "place" -> Nav.Sub(rowId)
+            "person_add" -> Nav.Input(rowId)
             "clock" -> write("clock", if (h.clock24) "12h" else "24h")
             "quality" -> write("aerial_4k", !h.aerials4k)
             // Automatic (the web decides) -> On -> Off -> Automatic: a press never silently drops the web's own choice
@@ -174,7 +260,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
             }
             "updates_auto" -> { env.setUpdatesAuto(!upd().optBoolean("auto")); Nav.Stay }
             "android" -> { env.openAndroidSettings(); Nav.Stay }
-            else -> Nav.Stay
+            else -> if (rowId.startsWith("p:")) Nav.Sub(rowId) else Nav.Stay
         }
     }
 
@@ -188,7 +274,16 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
         }
         "hidden" -> { DockPrefs.unhide(c, optionId); write("hidden_apps", HomeSettings.stList(c, "hidden_apps").filter { it != optionId }) }
         "lang" -> write("lang", optionId)
-        else -> Nav.Stay
+        "place" -> when (optionId) {
+            "find" -> Nav.Input("find")
+            "now" -> Nav.Back()
+            "none" -> chooseTown(null, 1)
+            else -> optionId.removePrefix("t:").toIntOrNull()?.let { towns().getOrNull(it) }?.let { chooseTown(it, 1) } ?: Nav.Stay
+        }
+        else -> if (!rowId.startsWith("p:")) Nav.Stay else rowId.substringAfter(':').let { id ->
+            if (optionId == "rename") Nav.Input("rename:$id")
+            else { HomeSettings.removePerson(c, id); env.changed(); Nav.Back() }
+        }
     }
 
     private fun write(key: String, value: Any?): Nav {
@@ -209,6 +304,9 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
     }
 
     companion object {
+        /** Ready names, so a TV whose keyboard has no Hebrew (or a tired thumb) needs no typing. */
+        private val PERSONS = listOf(R.string.person_dad, R.string.person_mom, R.string.person_kids, R.string.person_guests)
+
         /** The web's quick-button ids, in the order the top bar draws them. */
         val QUICK = listOf("sleep" to Quick.SLEEP, "input" to Quick.INPUTS, "screensaver" to Quick.SCREENSAVER, "screen_off" to Quick.SCREEN_OFF)
 
