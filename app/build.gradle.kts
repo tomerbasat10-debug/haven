@@ -11,8 +11,8 @@ android {
         applicationId = "app.haven.tv"
         minSdk = 23          // Android 6.0 (older Mi TVs); Fire OS 6 (7.1) sticks install it too
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = 2
+        versionName = "0.1.0"
         // Whose GitHub releases Home settings, Updates offers: -PupdateRepo=owner/name for a fork
         // with releases of its own, -PupdateRepo= (empty) for none. Updater.kt checks the format.
         val updateRepo = (project.findProperty("updateRepo") as String? ?: "tomerbasat10-debug/haven").trim()
