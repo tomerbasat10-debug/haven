@@ -68,6 +68,19 @@ class CornerClockTest {
         assertTrue("the view (${t.width}px) is as wide as \"$s\" needs ($need px)", t.width >= need)
     }
 
+    /** On the yes box the title of a YouTube video lay across the date and the aerial's place. */
+    @Test fun theTopShelfTitleIsUnderTheDateAndPlace() {
+        val c = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)).setup()
+        main.idle()
+        val home = c.get().homeView!!
+        home.cornerPlace.text = "West Africa to the Alps"; home.cornerPlace.visibility = View.VISIBLE
+        home.topShelf.show(ShowEntry("1", "app", "Audi RS5 | 776 PS | *337 km/h* Top Speed German Autobahn No Speed Limit POV", null, 0f, 0L))
+        frame()
+        assertTrue("title from ${home.topShelf.words.top}, corner to ${home.corner.bottom}", home.topShelf.words.top >= home.corner.bottom + home.topShelf.u)
+        assertTrue("and over the cards", home.topShelf.words.bottom < 660)
+        c.pause().stop().destroy()
+    }
+
     @Test fun aWiderMinuteIsNotClipped() {
         val c = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)).setup()
         main.idle()

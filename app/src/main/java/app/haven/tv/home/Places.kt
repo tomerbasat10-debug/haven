@@ -59,37 +59,7 @@ object Places {
         } finally { cn.disconnect() }
     }
 
-    /** Israel's larger towns, about by size, so most homes there need no typing. Coordinates: Open-Meteo's. */
-    fun israel(hebrew: Boolean): List<Town> = ISRAEL.map { (he, en, at) ->
-        Town(if (hebrew) he else en, "", at.first, at.second, "Asia/Jerusalem")
-    }
-
-    private val ISRAEL = listOf(
-        Triple("ירושלים", "Jerusalem", 31.76904 to 35.21633),
-        Triple("תל אביב", "Tel Aviv", 32.08088 to 34.78057),
-        Triple("חיפה", "Haifa", 32.81303 to 34.99928),
-        Triple("ראשון לציון", "Rishon LeZion", 31.97102 to 34.78939),
-        Triple("פתח תקווה", "Petah Tikva", 32.0888 to 34.88666),
-        Triple("נתניה", "Netanya", 32.33294 to 34.85917),
-        Triple("אשדוד", "Ashdod", 31.79213 to 34.64966),
-        Triple("בני ברק", "Bnei Brak", 32.08074 to 34.8338),
-        Triple("באר שבע", "Beersheba", 31.25181 to 34.7913),
-        Triple("חולון", "Holon", 32.0122 to 34.77826),
-        Triple("רמת גן", "Ramat Gan", 32.08227 to 34.81065),
-        Triple("בית שמש", "Beit Shemesh", 31.73072 to 34.99293),
-        Triple("אשקלון", "Ashkelon", 31.66926 to 34.57149),
-        Triple("רחובות", "Rehovot", 31.89415 to 34.8095),
-        Triple("בת ים", "Bat Yam", 32.01798 to 34.75003),
-        Triple("הרצליה", "Herzliya", 32.16627 to 34.82536),
-        Triple("חדרה", "Hadera", 32.44192 to 34.9039),
-        Triple("כפר סבא", "Kfar Saba", 32.175 to 34.90694),
-        Triple("מודיעין", "Modiin", 31.89385 to 35.01504),
-        Triple("רעננה", "Raanana", 32.1836 to 34.87386),
-        Triple("נצרת", "Nazareth", 32.70087 to 35.29719),
-        Triple("עפולה", "Afula", 32.60907 to 35.2892),
-        Triple("נהריה", "Nahariya", 33.0058 to 35.0989),
-        Triple("אילת", "Eilat", 29.55805 to 34.94821),
-        Triple("טבריה", "Tiberias", 32.79396 to 35.53152),
-        Triple("צפת", "Safed", 32.96465 to 35.496),
-    )
+    /** Every town Mako has Shabbat times for, by name: one missing here looked as if it had no times. */
+    fun israel(hebrew: Boolean): List<Town> = Mako.TOWNS
+        .map { Town(if (hebrew) it.name else it.english, "", it.lat, it.lon, "Asia/Jerusalem") }.sortedBy { it.name }
 }

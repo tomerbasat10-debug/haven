@@ -151,8 +151,8 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         if (e.action == KeyEvent.ACTION_DOWN) {
             when {
                 ok -> if (e.repeatCount == 0) armed = true
-                k == KeyEvent.KEYCODE_DPAD_UP -> move(-1)
-                k == KeyEvent.KEYCODE_DPAD_DOWN -> move(1)
+                k == KeyEvent.KEYCODE_DPAD_UP -> move(-step(e))
+                k == KeyEvent.KEYCODE_DPAD_DOWN -> move(step(e))
                 k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE -> back()
             }
         } else if (e.action == KeyEvent.ACTION_UP && ok && armed) {
@@ -162,11 +162,15 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         return true
     }
 
+    /** A key held down goes through a long list (the towns) three rows at a time. */
+    private fun step(e: KeyEvent) = if (e.repeatCount > 10) 3 else 1
+
     private fun move(d: Int) {
         val n = (index + d).coerceIn(if (stack.last().input != null) -1 else 0, maxOf(0, rows.size - 1))
         if (n == index || n >= rows.size) return
+        val was = index
         index = n
-        paint()
+        paint(was)
         reveal()
     }
 
@@ -344,7 +348,8 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         return box
     }
 
-    private fun paint() {
+    /** Draws the focus: on every row, or after a move only on the one it left, [was], and the one it is on. */
+    private fun paint(was: Int? = null) {
         val typing = index < 0
         if (typing) field.requestFocus() else if (findFocus() !== this) requestFocus()
         field.background = GradientDrawable().apply {
@@ -352,8 +357,8 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
             setColor(Color.argb(if (typing) 51 else 26, 255, 255, 255))
             if (typing) setStroke((0.1875f * u).toInt(), Color.WHITE)
         }
-        for (i in 0 until list.childCount) {
-            val v = list.getChildAt(i)
+        for (i in if (was == null) 0 until list.childCount else listOf(was, index)) {
+            val v = list.getChildAt(i) ?: continue
             val h = v.tag as? Holder ?: continue
             val on = i == index
             v.background = if (on) GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 1.375f * u } else null

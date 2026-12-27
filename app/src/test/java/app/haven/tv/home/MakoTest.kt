@@ -61,10 +61,19 @@ class MakoTest {
     }
 
     @Test fun everyListedTownHasItsOwnTimes() {
-        for (t in Places.israel(true)) {
-            val p = Place(t.lat, t.lon, t.name, t.tz)
-            assertNull(t.name, Mako.neighbour(p, Mako.near(p).first()))
+        for (he in listOf(true, false)) {
+            val list = Places.israel(he)
+            assertEquals("all of Mako's towns can be chosen", Mako.TOWNS.size, list.map { it.name }.toSet().size)
+            assertEquals("by name", list.map { it.name }.sorted(), list.map { it.name })
+            for (t in list) {
+                val own = Mako.TOWNS.single { t.name == if (he) it.name else it.english }
+                assertEquals(t.name, own, Mako.near(Place(t.lat, t.lon, t.name, t.tz)).first())
+                assertNull(t.name, Mako.neighbour(Place(t.lat, t.lon, t.name, t.tz), own))
+            }
         }
+        assertEquals("2027-01-01 16:28 17:27", hours("2027-01-01", "שוהם"))
+        // as the search finds it
+        assertEquals("שוהם", Mako.near(Place(31.9990, 34.9470, "Shoham", tz)).first().name)
         val en = Places.israel(false).first { it.name == "Bnei Brak" }
         assertEquals("בני ברק", Mako.near(Place(en.lat, en.lon, en.name, en.tz)).first().name)
     }

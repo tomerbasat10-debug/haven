@@ -97,11 +97,13 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
     private fun places(h: HomeSettings): List<Row> {
         val now = h.weather
         val list = towns()
+        // the nearest: two neighbouring towns can both be within reach of one place
+        val mine = now?.let { p -> list.filter { p.near(it) }.minByOrNull { Math.hypot(p.lat - it.lat, p.lon - it.lon) } }
         return listOfNotNull(
             Row("find", Kind.CHOICE, s(R.string.set_place_find)),
             // one found by the search, or set some other way
-            now?.takeIf { p -> list.none { p.near(it) } }?.let { Row("now", Kind.OPTION, it.name, checked = true) },
-        ) + list.mapIndexed { i, x -> Row("t:$i", Kind.OPTION, x.name, checked = now?.near(x) == true) } +
+            now?.takeIf { mine == null }?.let { Row("now", Kind.OPTION, it.name, checked = true) },
+        ) + list.mapIndexed { i, x -> Row("t:$i", Kind.OPTION, x.name, checked = x == mine) } +
             Row("none", Kind.OPTION, s(R.string.set_place_none), checked = now == null)
     }
 

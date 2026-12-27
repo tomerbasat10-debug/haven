@@ -210,7 +210,7 @@ class SettingsModelTest {
         assertEquals(Nav.Sub("place"), m.press("place"))
         val haifa = m.sub("place").first { it.label == "חיפה" }
         assertEquals(Nav.Back(1), m.pick("place", haifa.id))
-        assertEquals(Place(32.81303, 34.99928, "חיפה", "Asia/Jerusalem"), HomeSettings.read(ctx).weather)
+        assertEquals(Place(32.8130, 34.9993, "חיפה", "Asia/Jerusalem"), HomeSettings.read(ctx).weather)
         assertTrue("other settings stay", HomeSettings.read(ctx).shabbat)
         assertEquals(listOf(haifa.id), m.sub("place").filter { it.checked }.map { it.id })
         assertEquals("חיפה", m.page(Topic.SHABBAT).first { it.id == "place" }.value)
@@ -218,6 +218,19 @@ class SettingsModelTest {
         assertEquals(Nav.Back(1), m.pick("place", "none"))
         assertEquals(null, HomeSettings.read(ctx).weather)
         assertEquals(listOf("none"), m.sub("place").filter { it.checked }.map { it.id })
+    }
+
+    /** Some towns are under a kilometre apart: only the chosen one is ticked. */
+    @Test fun everyTownTicksOnlyItself() {
+        st("""{"lang":"he"}""")
+        val m = model()
+        val towns = m.sub("place").filter { it.id.startsWith("t:") }
+        assertEquals(Mako.TOWNS.size, towns.size)
+        for (t in towns) {
+            m.pick("place", t.id)
+            assertEquals(t.label, HomeSettings.read(ctx).weather?.name)
+            assertEquals(listOf(t.label), m.sub("place").filter { it.checked }.map { it.label })
+        }
     }
 
     /** Elsewhere the ready list is no help: the search, what is chosen, and nothing. */

@@ -47,7 +47,7 @@ class TopShelfView(
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
-    private val words = LinearLayout(c).apply {
+    internal val words = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
         layoutDirection = View.LAYOUT_DIRECTION_LTR
         addView(title, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -74,10 +74,10 @@ class TopShelfView(
         visibility = View.GONE
         addView(art, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        // the hero's place in the web's top-left: under the people, at the safe margin
+        // under the corner clock, its date and the aerial's place (HomeView.corner), at the safe margin
         addView(words, LayoutParams((62f * u).toInt(), LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
             marginStart = (4f * u).toInt()
-            topMargin = (9f * u).toInt()
+            topMargin = (14.5f * u).toInt()
         })
     }
 

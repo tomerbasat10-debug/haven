@@ -244,6 +244,23 @@ class SettingsPanelTest {
         } finally { Places.resetForTest() }
     }
 
+    /** Shoham has times on Mako's page but was not in the list. */
+    @Test fun everyTownIsInTheListAndAHeldKeyGoesThroughItFaster() {
+        HomeSettings.write(ctx, "lang", "he")
+        val p = onScreen()
+        down(p); ok(p); ok(p)   // Weather, Place
+        assertEquals("Search, the towns, Not set", Mako.TOWNS.size + 2, p.rowIds.size)
+        val at = p.rowIds.indexOfFirst { "שוהם" in texts(p.rowView(it)) }
+        var held = 0
+        while (p.rowIds.indexOf(p.focusedId) + 3 <= at) p.handle(KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, held++))
+        assertTrue("$held for $at rows", held < at / 2)
+        down(p, at - p.rowIds.indexOf(p.focusedId)); idle()
+        val lit = p.rowIds.filter { p.rowView(it)?.background != null }
+        assertEquals("one row has the focus", listOf(p.focusedId), lit)
+        ok(p)
+        assertEquals(Place(31.9987, 34.9462, "שוהם", "Asia/Jerusalem"), HomeSettings.read(ctx).weather)
+    }
+
     @Test fun aSearchWithNoAnswerSaysWhyAndCanBeTriedAgain() {
         Places.executor = java.util.concurrent.Executor { it.run() }
         try {
