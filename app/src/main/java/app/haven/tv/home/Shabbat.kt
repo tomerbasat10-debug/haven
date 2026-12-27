@@ -115,13 +115,22 @@ object Shabbat {
     }.getOrNull()
 
     /**
-     * Whether the Shabbat card shows: while the times are for an upcoming (at most a week ahead) or running
-     * Shabbat, until havdalah. The web shows the card whenever it holds one; Hebcal then moves on to next
-     * week, which the hourly refresh brings in, so times that have ended are not shown.
-     * [tz] is the home's zone; both instants are absolute, so it does not change the answer.
+     * Whether the Shabbat card shows: from Wednesday evening to the end of Saturday, 00:00 in the home's zone [tz]
+     * (Tomer, 27 Dec 2026). For a holiday the same: from two evenings before candle lighting's day to the end of havdalah's.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun showCard(now: Long, t: ShabbatTimes, tz: String): Boolean = now < t.havdalah && t.candles - now <= 7 * DAY_MS
+    fun showCard(now: Long, t: ShabbatTimes, tz: String): Boolean = now >= dayAt(t.candles, tz, -2, EVENING) && now < cardEnd(t, tz)
+
+    private const val EVENING = 18
+    private fun cardEnd(t: ShabbatTimes, tz: String): Long = dayAt(t.havdalah, tz, 1, 0)
+
+    /** [hour] o'clock, [days] after the day of [ms] in [tz]. */
+    private fun dayAt(ms: Long, tz: String, days: Int, hour: Int): Long =
+        java.util.Calendar.getInstance(if (tz.isEmpty() || tz == "auto") TimeZone.getDefault() else TimeZone.getTimeZone(tz)).run {
+            timeInMillis = ms
+            add(java.util.Calendar.DAY_OF_MONTH, days)
+            set(java.util.Calendar.HOUR_OF_DAY, hour); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            timeInMillis
+        }
 
     /** The Shabbat look: candle lighting up to, not including, havdalah (the web's during()). Combine with settings.shabbat && shabbatLook. */
     fun lookOn(now: Long, t: ShabbatTimes): Boolean = now >= t.candles && now < t.havdalah
@@ -138,8 +147,15 @@ object Shabbat {
     fun cached(p: Place, cache: HomeCache): ShabbatTimes? = fromCache(p, cache.get(KEY))?.times
 
     private class Saved(val times: ShabbatTimes, val at: Long, val final: Boolean) {
-        /** Hebcal keeps answering with the Shabbat that ended until midnight, so ended hours wait [EVERY_MS] too. */
-        fun fresh(now: Long) = now - at in 0 until if (final && now < times.havdalah) FINAL_MS else EVERY_MS
+        /** After havdalah the hours stay as they are to the end of the day: Hebcal has no others until then, and the card still shows them. */
+        fun fresh(now: Long, tz: String): Boolean {
+            val end = cardEnd(times, tz)
+            return when {
+                now >= end -> at >= end && now - at in 0 until EVERY_MS
+                now >= times.havdalah -> true
+                else -> now - at in 0 until if (final) FINAL_MS else EVERY_MS
+            }
+        }
     }
 
     private fun fromCache(p: Place, json: String?): Saved? = runCatching {
@@ -172,7 +188,7 @@ object Shabbat {
     ): ShabbatTimes? {
         val hit = fromCache(p, cache.get(KEY))
         val cached = hit?.times
-        if (hit != null && hit.fresh(now())) return cached
+        if (hit != null && hit.fresh(now(), p.tz)) return cached
         failed?.let { (q, at) -> if (q == p && now() - at in 0 until RETRY_MS) return cached }
         val u = url(p)
         if (u.isEmpty()) return cached

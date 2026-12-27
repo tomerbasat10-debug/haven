@@ -67,9 +67,11 @@ class CardsTest {
         assertEquals("Shabbat Shalom · Havdalah 17:20", c.greetingText)
         c.bind(friday, false, now = at(4, 18), tz = tz)   // look switched off in settings
         assertFalse(c.lookOn)
-        c.bind(friday, true, now = at(5, 18), tz = tz)    // after havdalah: no card, no look
-        assertTrue(c.cardKeys.isEmpty())
+        c.bind(friday, true, now = at(5, 18), tz = tz)    // after havdalah: no look, the card to the end of the day
+        assertEquals(listOf("shabbat"), c.cardKeys)
         assertFalse(c.lookOn)
+        c.bind(friday, true, now = at(6, 0), tz = tz)
+        assertTrue(c.cardKeys.isEmpty())
     }
 
     private fun texts(v: View): List<String> = when (v) {

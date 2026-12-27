@@ -129,7 +129,20 @@ class ShabbatTest {
         assertTrue(Shabbat.showCard(ms("2026-12-04T09:00:00+02:00"), t, tz))
         assertFalse(Shabbat.lookOn(ms("2026-12-04T09:00:00+02:00"), t))
         assertTrue(Shabbat.showCard(ms("2026-12-05T12:00:00+02:00"), t, tz))
-        assertFalse(Shabbat.showCard(ms("2026-12-05T17:20:00+02:00"), t, tz))
+        assertTrue("after havdalah too", Shabbat.showCard(ms("2026-12-05T17:20:00+02:00"), t, tz))
+    }
+
+    @Test fun cardShowsFromWednesdayEveningToSundayMidnight() {
+        val t = Shabbat.read(jerusalem)!!   // Friday 4 December 2026
+        assertFalse(Shabbat.showCard(ms("2026-12-02T17:59:59+02:00"), t, tz))
+        assertTrue(Shabbat.showCard(ms("2026-12-02T18:00:00+02:00"), t, tz))
+        assertTrue(Shabbat.showCard(ms("2026-12-05T23:59:59+02:00"), t, tz))
+        assertFalse(Shabbat.showCard(ms("2026-12-06T00:00:00+02:00"), t, tz))
+        // summer time starts on Friday 26 March 2027: still 18:00 and 00:00 on the clock
+        val s = ShabbatTimes(ms("2027-03-26T18:35:00+03:00"), ms("2027-03-27T19:35:00+03:00"), null)
+        assertFalse(Shabbat.showCard(ms("2027-03-24T17:59:00+02:00"), s, tz))
+        assertTrue(Shabbat.showCard(ms("2027-03-24T18:00:00+02:00"), s, tz))
+        assertFalse(Shabbat.showCard(ms("2027-03-28T00:00:00+03:00"), s, tz))
     }
 
     @Test fun lookOnBetweenCandlesAndHavdalah() {
@@ -144,9 +157,9 @@ class ShabbatTest {
         val t = Shabbat.read(jerusalem)!!
         val tue = ms("2026-12-08T12:00:00+02:00")
         assertFalse(Shabbat.lookOn(tue, t))
-        assertFalse(Shabbat.showCard(tue, t, tz))   // this week's times have ended; the hourly refresh brings the next
+        assertFalse(Shabbat.showCard(tue, t, tz))   // this week's have ended, next week's wait for Wednesday
         val nextWeek = ShabbatTimes(t.candles + 7 * 86_400_000L, t.havdalah + 7 * 86_400_000L, null)
-        assertTrue(Shabbat.showCard(tue, nextWeek, tz))
+        assertFalse(Shabbat.showCard(tue, nextWeek, tz))
         assertFalse(Shabbat.lookOn(tue, nextWeek))
     }
 
@@ -168,13 +181,17 @@ class ShabbatTest {
     }
 
     /** Hebcal answers with the Shabbat that ended until midnight: that was a request every minute all evening. */
-    @Test fun afterHavdalahItAsksOnceAnHour() {
+    @Test fun afterHavdalahItAsksNothingUntilSunday() {
         val p = Place(31.78, 35.22, "J", tz)
         val c = cache()
         var calls = 0
         val end = Shabbat.read(jerusalem)!!.havdalah
-        for (m in 0..359) Shabbat.load(p, c, null, { calls++; jerusalem }) { end + m * 60_000L }
-        assertEquals(6, calls)
+        Shabbat.load(p, c, null, { calls++; jerusalem }) { end - 5 * 3600_000L }
+        val midnight = ms("2026-12-06T00:00:00+02:00")
+        for (at in end until midnight step 60_000L) assertNotNull(Shabbat.load(p, c, null, { calls++; jerusalem }) { at })
+        assertEquals(1, calls)
+        for (m in 0..119) Shabbat.load(p, c, null, { calls++; jerusalem }) { midnight + m * 60_000L }   // still the old one: once an hour
+        assertEquals(3, calls)
     }
 
     @Test fun offlineItAsksEveryFiveMinutesAndAtOnceWhenTheNetworkIsBack() {
