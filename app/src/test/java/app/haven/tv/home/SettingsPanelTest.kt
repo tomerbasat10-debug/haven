@@ -172,6 +172,33 @@ class SettingsPanelTest {
         assertTrue("the whole label is in the row", label.height <= row.height)
     }
 
+    /** 27 Dec: supportsRtl was off, so Android ignored the card's direction: in Hebrew the icons stayed on the left and the arrows on the right. */
+    @Test fun hebrewRowsRunFromTheRight() {
+        HomeSettings.write(ctx, "lang", "he")
+        val p = panel()
+        val row = p.rowView("look") as android.view.ViewGroup
+        val lefts = (0 until row.childCount).map { row.getChildAt(it).left }   // icon, label, value, arrow
+        assertEquals(4, lefts.size)
+        assertEquals("icon, label, value, arrow go from right to left: $lefts", lefts.sortedDescending(), lefts)
+        assertEquals("the card itself stays on the right of the screen", 1920 - 40, p.card.right)
+    }
+
+    /** The hint starts with "OK", so by its own first letter it ran left to right; the TV itself is in English here. */
+    @Test fun hebrewTitleAndHintSitOnTheRight() {
+        HomeSettings.write(ctx, "lang", "he")
+        val p = panel()
+        val all = (0 until p.card.childCount).map { p.card.getChildAt(it) }.filterIsInstance<android.widget.TextView>()
+        assertEquals("title and hint", 2, all.size)
+        for (v in all) assertEquals("\"${v.text}\" ends at the right", (v.width - v.paddingLeft - v.paddingRight).toFloat(), v.layout.getLineRight(0), 1.5f)
+    }
+
+    @Test fun englishRowsRunFromTheLeft() {
+        HomeSettings.write(ctx, "lang", "en")
+        val row = panel().rowView("look") as android.view.ViewGroup
+        val lefts = (0 until row.childCount).map { row.getChildAt(it).left }
+        assertEquals(lefts.sorted(), lefts)
+    }
+
     @Test fun focusedRowStaysOnScreen() {
         val p = panel()
         press(p, KeyEvent.KEYCODE_DPAD_UP)   // already at the top: nothing breaks

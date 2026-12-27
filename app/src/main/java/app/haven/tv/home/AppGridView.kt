@@ -34,7 +34,10 @@ class AppGridView(
         orientation = LinearLayout.VERTICAL
         layoutDirection = View.LAYOUT_DIRECTION_LTR
         clipChildren = false
-        setPadding(0, (1.2f * u).toInt(), 0, (3.2f * u).toInt())
+        clipToPadding = false   // the focused tile's ring rises into the top padding, the last row's name sits in the bottom one
+        // the side room is in here and not on the panel, which would cut the first and last tile at its padding
+        val px = (1.75f * u).toInt()
+        setPadding(px, (TOP * u).toInt(), px, (3.2f * u).toInt())
     }
     private val scroll = ScrollView(c).apply {
         isVerticalScrollBarEnabled = false
@@ -43,10 +46,7 @@ class AppGridView(
         clipChildren = false
         addView(rowsBox, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
-    private val panel = FrameLayout(c).apply {
-        clipChildren = false
-        val px = (1.75f * u).toInt()
-        setPadding(px, 0, px, 0)
+    private val panel = FrameLayout(c).apply {   // cuts at its own edge, so rows that scrolled away do not show outside
         background = GradientDrawable().apply {
             setColor(Color.argb(82, 30, 20, 28))
             cornerRadius = 2.875f * u
@@ -70,7 +70,7 @@ class AppGridView(
         isFocusable = true
         isFocusableInTouchMode = true
         val w = (cols * 7f * u + (cols - 1) * 1.625f * u + 3.5f * u).toInt()
-        val h = (1.2f * u + 3 * 7f * u + 2 * 3f * u + 3.2f * u).toInt()
+        val h = (TOP * u + 3 * 7f * u + 2 * 3f * u + 3.2f * u).toInt()
         addView(panel, LayoutParams(w, h, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = (2.875f * u).toInt() })
         addView(menu, LayoutParams(menu.wantedWidth(), LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
         menu.onPick = { act -> val p = focusedKey; if (p.isNotEmpty()) runCatching { onAct?.invoke(act, p) } }
@@ -107,7 +107,7 @@ class AppGridView(
     private fun scrollToFocus() {
         val t = tiles.getOrNull(focusIndex) ?: return
         val row = t.parent as? View ?: return
-        val top = row.top - (1.2f * u).toInt()
+        val top = row.top - (TOP * u).toInt()
         val bottom = row.bottom + (3.2f * u).toInt()
         if (scroll.height <= 0) return
         if (top < scroll.scrollY) scroll.smoothScrollTo(0, maxOf(0, top))
@@ -174,5 +174,10 @@ class AppGridView(
         val above = y - menu.wantedHeight() - (2.25f * u).toInt()
         lp.topMargin = if (above >= 0) above else y + t.height + (3.5f * u).toInt()
         menu.layoutParams = lp
+    }
+
+    private companion object {
+        /** Room above a row, in u: a focused tile (scale 1.16, 0.625u up, ring) needs 1.5u, and its spring a little more. */
+        const val TOP = 2f
     }
 }

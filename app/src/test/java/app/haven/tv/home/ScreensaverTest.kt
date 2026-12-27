@@ -50,6 +50,14 @@ class ScreensaverTest {
         Weather.resetForTest(); Shabbat.resetForTest(); AerialPlayer.resetForTest(); DockIcons.resetForTest()
     }
 
+    /** 27 Dec: right-to-left support is on for the settings card; the home itself must not turn round with it. */
+    @Test @Config(qualifiers = "+iw") fun hebrewHomeKeepsItsPlaces() {
+        val home = start().get().homeView!!
+        assertEquals("the TV is in Hebrew", android.view.View.LAYOUT_DIRECTION_RTL, home.resources.configuration.layoutDirection)
+        assertEquals(android.view.View.LAYOUT_DIRECTION_LTR, home.layoutDirection)
+        assertEquals(android.view.View.LAYOUT_DIRECTION_LTR, home.topBar.layoutDirection)
+    }
+
     private fun start(): ActivityController<MainActivity> {
         val c = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)).setup()
         main.idle()

@@ -82,6 +82,8 @@ class MainActivity : Activity() {
         }
         CrashGuard.started(this)
         main.postDelayed({ CrashGuard.settled(this) }, CrashGuard.SETTLE_MS)
+        // The home keeps its places in every language; only the settings card turns for Hebrew and Arabic (SettingsPanel)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
         root = FrameLayout(this).apply { setBackgroundColor(GROUND) }
         val screenSize = android.graphics.Point().also { runCatching { @Suppress("DEPRECATION") windowManager.defaultDisplay.getRealSize(it) } }
         val renderH = renderHeight(this)

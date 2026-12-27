@@ -37,6 +37,7 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
     var onClosed: (() -> Unit)? = null
     val isShowing: Boolean get() = visibility == View.VISIBLE
 
+    private val side = (2.25f * u).toInt()
     private val scrim = View(c).apply {
         background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.argb(140, 0, 0, 0), Color.argb(38, 0, 0, 0), Color.TRANSPARENT))
     }
@@ -44,14 +45,15 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         orientation = LinearLayout.VERTICAL
         // 92%: with no blur behind it, the Dock's tiles showed through at 82%
         background = glass(u, 2.75f * u, Color.argb(235, 28, 28, 34)).apply { setStroke(1, Color.argb(36, 255, 255, 255)) }
-        setPadding((2.25f * u).toInt(), (3f * u).toInt(), (2.25f * u).toInt(), (2.5f * u).toInt())
+        // the side room ([side]) is in the children: here it would cut the ends of the focused row, which grows past its place
+        setPadding(0, (3f * u).toInt(), 0, (2.5f * u).toInt())
         elevation = 1.5f * u
     }
     private val titleView = TextView(c).apply {
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, 2.75f * u)
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        setPadding((1.25f * u).toInt(), 0, (1.25f * u).toInt(), (1.625f * u).toInt())
+        setPadding(side + (1.25f * u).toInt(), 0, side + (1.25f * u).toInt(), (1.625f * u).toInt())
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     }
@@ -62,13 +64,13 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         clipChildren = false
         clipToPadding = false
         overScrollMode = View.OVER_SCROLL_NEVER
-        setPadding(0, (0.5f * u).toInt(), 0, (0.5f * u).toInt())
+        setPadding(side, (0.5f * u).toInt(), side, (0.5f * u).toInt())
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
     private val hint = TextView(c).apply {
         setTextColor(Color.argb(140, 255, 255, 255))
         setTextSize(TypedValue.COMPLEX_UNIT_PX, 1.25f * u)
-        setPadding((1.125f * u).toInt(), (1f * u).toInt(), (1.125f * u).toInt(), 0)
+        setPadding(side + (1.125f * u).toInt(), (1f * u).toInt(), side + (1.125f * u).toInt(), 0)
     }
 
     init {
@@ -185,7 +187,9 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         val text = localized(context, HomeSettings.read(context).language)
         val rtl = text.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
         card.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-        titleView.textDirection = View.TEXT_DIRECTION_LOCALE
+        // Haven's language, not the TV's, and not the first letter: the Hebrew hint starts with "OK"
+        titleView.textDirection = if (rtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+        hint.textDirection = titleView.textDirection
         titleView.text = if (stack.size == 1) text.getString(R.string.set_title) else {
             val parent = stack[stack.size - 2]
             runCatching { rowsOf(parent, m).firstOrNull { it.id == here.opener }?.label }.getOrNull() ?: ""
@@ -277,7 +281,7 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         val v = list.getChildAt(index) ?: return
         scroll.post {
             val top = v.top - (0.5f * u).toInt()
-            val bottom = v.bottom + (0.5f * u).toInt()
+            val bottom = scroll.paddingTop + v.bottom + (0.5f * u).toInt()   // the list starts below the padding
             if (top < scroll.scrollY) scroll.smoothScrollTo(0, top)
             else if (bottom > scroll.scrollY + scroll.height) scroll.smoothScrollTo(0, bottom - scroll.height)
         }

@@ -93,6 +93,7 @@ class FixItActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR   // this card is in English on every TV
         val m = WakeReturn.means(this)
         val plan = WakeRules.fixPlan(WakeReturn.brand(), m)
         val maxH = resources.displayMetrics.heightPixels - dp(48)
