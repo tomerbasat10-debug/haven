@@ -88,6 +88,7 @@ class FireWatch : AccessibilityService() {
             Log.i("haven.firewatch", "bound just after a restart: putting Haven in front")
             runCatching { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(WakeRules.EXTRA_OWN_OPEN, true)) }
         }
+        UpdateReturn.reopen(this)   // bound again after an update from Home settings: the TV's own home came up before this and was never seen
         wakeMask?.close()
         wakeMask = WakeMask.start(this, handler)
         // Every Android TV: come back when the TV is switched on, if Haven or the TV's own home was in front when it went off (WakeReturn)
@@ -130,6 +131,7 @@ class FireWatch : AccessibilityService() {
         if (pkg != BELL_FIBE_HOME && pkg != null && fibeOpenedOnPurpose && !fibeInGrace()) fibeOpenedOnPurpose = false
         val cls = e.className?.toString()
         WakeReturn.seen(this, pkg)
+        UpdateReturn.seen(this, pkg)
         wakeMask?.windowChanged(pkg, cls)
         stockInFront = isStockHome(pkg, cls) &&
             !(pkg == BELL_FIBE_HOME && fibeOpenedOnPurpose)
@@ -211,6 +213,7 @@ class FireWatch : AccessibilityService() {
             if (i.action == Intent.ACTION_MY_PACKAGE_REPLACED) CrashGuard.reset(c)   // a new version gets a fresh try
             if (i.action == Intent.ACTION_BOOT_COMPLETED) WakeReturn.onWake(c, true)   // restart: Haven comes back if it was in front (a window start needs the watch or Display over other apps)
             runCatching { ensure(c) }
+            if (i.action == Intent.ACTION_MY_PACKAGE_REPLACED) UpdateReturn.reopen(live ?: c)
         }
     }
 
