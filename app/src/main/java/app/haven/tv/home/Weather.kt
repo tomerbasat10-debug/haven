@@ -14,13 +14,19 @@ data class Now(val tempC: Int, val code: Int, val at: Long)
 /** Open-Meteo, the same call the web makes (app.js weatherDirect), without the forecast part. */
 object Weather {
     const val EVERY_MS = 30 * 60_000L
+    /** After a request that failed. */
+    const val RETRY_MS = 5 * 60_000L
     private const val KEY = "weather"
+    @Volatile private var failed: Pair<Place, Long>? = null
+
+    /** The network is back: a failure before it no longer holds the next request. */
+    fun retryNow() { failed = null }
     private val io: Executor = Executors.newSingleThreadExecutor { r -> Thread(r, "weather").apply { isDaemon = true } }
     @Volatile private var inFlight = false
     /** Tests swap in a direct executor so refreshes finish before load() returns. */
     internal var executor: Executor = io
 
-    internal fun resetForTest() { executor = io; inFlight = false }
+    internal fun resetForTest() { executor = io; inFlight = false; failed = null }
 
     fun url(p: Place): String =
         "https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}" +
@@ -70,10 +76,12 @@ object Weather {
     ): Now? {
         val cached = fromCache(p, cache.get(KEY))
         if (cached != null && now() - cached.at in 0 until EVERY_MS) return cached
+        failed?.let { (q, at) -> if (q == p && now() - at in 0 until RETRY_MS) return cached }
         synchronized(this) { if (inFlight) return cached; inFlight = true }
         executor.execute {
             try {
                 val fresh = runCatching { parse(fetch(url(p)), now()) }.getOrNull()
+                failed = if (fresh == null) p to now() else null
                 if (fresh != null) {
                     cache.put(KEY, toCache(p, fresh))
                     // The callback is the view's; whatever it throws must not reach the thread's uncaught handler.

@@ -109,6 +109,13 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         runCatching { AerialPlayer.frameExecutor.execute { runCatching { bitmapFor(stillSource(silkNow)) } } }
     }
 
+    /** Android wants memory while an app is in front: the still goes (4 MB, a silk scene 8 MB); [resume] decodes it again. */
+    fun trim() {
+        if (!paused) return
+        still.setImageDrawable(null)
+        decoded = null
+    }
+
     /** Back home (a key was pressed): the still at once, then the video. */
     fun resume() {
         paused = false

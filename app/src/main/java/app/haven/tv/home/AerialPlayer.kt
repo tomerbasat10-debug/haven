@@ -80,7 +80,7 @@ internal object AerialCache {
  * Plays aerials into [surface], one after another (REPEAT_MODE_OFF; the next one is chosen at STATE_ENDED),
  * video only, no audio decoder. [stop] pauses and keeps the decoder; [release] frees it (call it while an app
  * is in front), and [start] after it builds a new player. Choosing what to play (network check, cache lookups)
- * runs off the main thread. While playing, the picture is saved every 60 s and on [stop] as a 1920x1080 JPEG
+ * runs off the main thread. While playing, the picture is saved every 15 minutes and on [stop] as a 1920x1080 JPEG
  * (cacheDir/home/last.jpg), which [lastFrame] returns for the still the home draws first.
  */
 @OptIn(markerClass = [UnstableApi::class])
@@ -95,6 +95,7 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
     private var framed = false   // a frame of the current player is on the surface, so a copy is not black
     private var errors = 0
     private var idle = false     // gave up, or nothing to play: the still is back, and the tick looks again each minute
+    @Volatile private var savedAt = -SAVE_MS   // elapsedRealtime of the last frame written to last.jpg
     @Volatile private var capturing = false  // one PixelCopy at a time (~8 MB at 1920×1080)
 
     /** Play the 4K copies (Home settings, Look, Video quality); from the next aerial on. */
@@ -193,10 +194,8 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
                 idle = false
                 errors = 0
                 chooseNext(gen)   // the network may be back, or the user pressed a key
-            } else {
-                capture()
-            }
-            main.postDelayed(this, CAPTURE_MS)
+            } else if (saveDue()) capture()
+            main.postDelayed(this, TICK_MS)
         }
     }
 
@@ -214,7 +213,7 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
 
     fun stop() {
         main.removeCallbacks(tick)
-        if (wanted) capture()
+        if (wanted) capture(save = true)
         wanted = false
         gen++
         runCatching { player?.pause() }
@@ -296,14 +295,16 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
 
     private fun scheduleCapture() {
         main.removeCallbacks(tick)
-        main.postDelayed(tick, CAPTURE_MS)
+        main.postDelayed(tick, TICK_MS)
     }
+
+    private fun saveDue() = android.os.SystemClock.elapsedRealtime() - savedAt >= SAVE_MS
 
     /**
      * Copies the surface into a 1920x1080 bitmap (the request is on the main thread) and saves it on the frame thread.
      * Full 1080p: the still is what the home shows first, and at 960x540 it looked soft on a 4K TV.
      */
-    private fun capture(done: ((Bitmap?) -> Unit)? = null) {
+    private fun capture(save: Boolean = saveDue(), done: ((Bitmap?) -> Unit)? = null) {
         // [done], if any, always gets an answer on the main thread: an RGB_565 copy of the saved frame, or null.
         fun answer(b: Bitmap?) { if (done == null) b?.recycle() else main.post { done(b) } }
         if (Build.VERSION.SDK_INT < 24 || !framed || player == null || capturing) { answer(null); return }
@@ -317,7 +318,7 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
                 var copy: Bitmap? = null
                 runCatching {
                     if (result == PixelCopy.SUCCESS && !looksBlack(bmp)) {
-                        save(bmp, lastFile)
+                        if (save) { save(bmp, lastFile); savedAt = android.os.SystemClock.elapsedRealtime() }
                         if (done != null) copy = bmp.copy(Bitmap.Config.RGB_565, false)
                     }
                 }
@@ -333,7 +334,9 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
     }
 
     companion object {
-        private const val CAPTURE_MS = 60_000L
+        private const val TICK_MS = 60_000L
+        /** last.jpg while playing; [stop] always writes it. Every minute was about 0.6 GB of flash writes a day. */
+        private const val SAVE_MS = 15 * 60_000L
         /** PlaybackException's decoder errors: ERROR_CODE_DECODER_INIT_FAILED (4001) and the rest of the 4000s. */
         private val DECODER_ERRORS = 4000..4999
         private const val FRAME_W = 1920

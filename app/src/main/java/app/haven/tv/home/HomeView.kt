@@ -252,7 +252,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     }
 
     /** The network is back: the weather and Shabbat times, if they are due. */
-    fun networkBack() = runCatching { loadRemote() }
+    fun networkBack() = runCatching { Weather.retryNow(); Shabbat.retryNow(); loadRemote() }
 
     /** The gear (Dock tile, remote key): the native settings over the home. */
     fun openSettings() {

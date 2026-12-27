@@ -154,10 +154,7 @@ object HomeData {
     }
 
 
-    /** The picture addresses the Watch Next list gave us: the only ones the art route will fetch. */
-    internal val watchNextArtSeen = java.util.Collections.synchronizedSet(HashSet<String>())
-
-    /** A Keep watching picture as the page asks for it: through the art route, which fetches only addresses seen here. */
+    /** A Keep watching picture as the page asks for it: through the art route. */
     private fun artRoute(art: String): String = "http://tvos.invalid/art/" + android.util.Base64.encodeToString(
         art.toByteArray(), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
 
@@ -214,7 +211,6 @@ object HomeData {
                     if (n > perAppLimit) continue
                     perApp[pkg] = n
                     val art = c.getString(7)?.takeIf { it.isNotBlank() } ?: c.getString(6)?.takeIf { it.isNotBlank() }
-                    if (art != null) watchNextArtSeen.add(art)
                     val pos = c.getLong(8)
                     val dur = c.getLong(9)
                     out.put(JSONObject().apply {
@@ -302,7 +298,6 @@ object HomeData {
                     val id = CHANNEL_CARD + item
                     if (id in hidden || "$pkg|$title" in hidden || ++shown > perAppLimit) continue
                     val art = c.getString(5)?.takeIf { it.isNotBlank() } ?: c.getString(4)?.takeIf { it.isNotBlank() }
-                    if (art != null) watchNextArtSeen.add(art)
                     val pos = c.getLong(6)
                     val dur = c.getLong(7)
                     out.add(JSONObject().apply {

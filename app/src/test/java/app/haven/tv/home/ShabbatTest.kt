@@ -167,6 +167,37 @@ class ShabbatTest {
         assertEquals(2, calls)
     }
 
+    /** Hebcal answers with the Shabbat that ended until midnight: that was a request every minute all evening. */
+    @Test fun afterHavdalahItAsksOnceAnHour() {
+        val p = Place(31.78, 35.22, "J", tz)
+        val c = cache()
+        var calls = 0
+        val end = Shabbat.read(jerusalem)!!.havdalah
+        for (m in 0..359) Shabbat.load(p, c, null, { calls++; jerusalem }) { end + m * 60_000L }
+        assertEquals(6, calls)
+    }
+
+    @Test fun offlineItAsksEveryFiveMinutesAndAtOnceWhenTheNetworkIsBack() {
+        val p = Place(31.78, 35.22, "J", tz)
+        val c = cache()
+        var calls = 0
+        val t0 = ms("2026-12-04T09:00:00+02:00")
+        for (m in 0..9) Shabbat.load(p, c, null, { calls++; throw java.io.IOException("offline") }) { t0 + m * 60_000L }
+        assertEquals(2, calls)
+        Shabbat.retryNow()
+        assertNull(Shabbat.load(p, c, null, { calls++; jerusalem }) { t0 + 9 * 60_000L })
+        assertEquals(3, calls)
+    }
+
+    @Test fun finalHoursAreAskedForTwiceADay() {
+        val p = Place(41.9, 12.5, "Rome", "Europe/Rome")   // outside Israel Hebcal's hours are final
+        val c = cache()
+        var calls = 0
+        val t0 = ms("2026-12-03T09:00:00+02:00")
+        for (h in 0..23) Shabbat.load(p, c, null, { calls++; jerusalem }) { t0 + h * 3600_000L }
+        assertEquals(2, calls)
+    }
+
     @Test fun failedRefreshKeepsCache() {
         val p = Place(31.78, 35.22, "J", tz)
         val c = cache()

@@ -1,6 +1,7 @@
 package app.haven.tv.home
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -20,6 +21,9 @@ class ShabbatGlowView(c: Context) : View(c) {
     private val top = Paint()
     private var kBottom = 1f
     private var kTop = 1f
+    /** The glow drawn once at a quarter of the size (0.5 MB at 1080p): soft gradients look the same scaled up. */
+    private var baked: Bitmap? = null
+    private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
 
     init {
         isClickable = false
@@ -30,6 +34,7 @@ class ShabbatGlowView(c: Context) : View(c) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val wf = w.toFloat()
         val hf = h.toFloat()
+        baked = null
         if (w <= 0 || h <= 0) return
         kBottom = (0.6f * hf) / (0.75f * wf)   // vertical squash of the circle to the ellipse
         kTop = (0.3f * hf) / (0.4f * wf)
@@ -55,6 +60,22 @@ class ShabbatGlowView(c: Context) : View(c) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width < SCALE || height < SCALE) return
+        val b = baked ?: Bitmap.createBitmap(width / SCALE, height / SCALE, Bitmap.Config.ARGB_8888).also {
+            val c = Canvas(it)
+            c.scale(it.width / width.toFloat(), it.height / height.toFloat())
+            paintGlow(c)
+            baked = it
+        }
+        canvas.drawBitmap(b, null, android.graphics.Rect(0, 0, width, height), smooth)
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) baked = null
+    }
+
+    internal fun paintGlow(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
         canvas.drawRect(0f, 0f, w, h, wash)
@@ -67,4 +88,6 @@ class ShabbatGlowView(c: Context) : View(c) {
         canvas.drawRect(0f, 0f, w, h / kTop, top)
         canvas.restore()
     }
+
+    private companion object { const val SCALE = 4 }
 }

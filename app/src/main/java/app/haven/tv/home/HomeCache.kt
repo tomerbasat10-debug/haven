@@ -12,6 +12,10 @@ import java.io.File
  */
 class HomeCache(private val dir: File) {
     private val icons get() = File(dir, "icons")
+    /** The snapshots already read or written here (a few KB): the home asks for them every minute on the main thread. */
+    private val texts = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun valid(text: String) = runCatching { if (text.trimStart().startsWith("[")) JSONArray(text) else JSONObject(text) }.isSuccess
 
     private fun safe(name: String) = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
@@ -24,13 +28,15 @@ class HomeCache(private val dir: File) {
         }
     }
 
-    fun put(name: String, json: String) = write(File(dir, safe(name) + ".json"), json.toByteArray())
+    fun put(name: String, json: String) {
+        if (valid(json)) texts[name] = json else texts.remove(name)
+        write(File(dir, safe(name) + ".json"), json.toByteArray())
+    }
 
     /** The saved JSON text, or null when missing or not valid JSON. */
-    fun get(name: String): String? = runCatching {
-        val text = File(dir, safe(name) + ".json").readText()
-        if (text.trimStart().startsWith("[")) JSONArray(text) else JSONObject(text)
-        text
+    fun get(name: String): String? = texts[name] ?: runCatching {
+        // putIfAbsent: a put() that finished while this read the old file wins
+        File(dir, safe(name) + ".json").readText().takeIf { valid(it) }?.also { texts.putIfAbsent(name, it) }
     }.getOrNull()
 
     /** The saved icon, or null when missing or not a PNG. */

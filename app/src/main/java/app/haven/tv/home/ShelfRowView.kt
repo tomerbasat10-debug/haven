@@ -17,6 +17,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /** The thin progress bar under a card's title (the web's .nbar): a pale track and a white fill. */
+/** Twice the card's 10.5rem picture: halving down to at most this never goes under the size it is drawn at. */
+private const val POSTER_REM = 22f
+
 internal class ShelfBar(c: Context, val fraction: Float) : View(c) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onDraw(canvas: Canvas) {
@@ -157,7 +160,7 @@ class ShelfRowView(
         cards = shows.map { s ->
             ShowCard(context, u, s, appLabel(s.pkg)).also { card ->
                 track.addView(card, LinearLayout.LayoutParams((32.5f * u).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT))
-                s.poster?.let { url -> Posters.load(context, url, 512) { b -> if (card.parent != null) card.setPicture(b) } }
+                s.poster?.let { url -> Posters.load(context, url, (POSTER_REM * u).toInt()) { b -> if (card.parent != null) card.setPicture(b) } }
             }
         }
         visibility = if (shows.isEmpty()) View.GONE else View.VISIBLE

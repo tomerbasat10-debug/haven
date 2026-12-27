@@ -165,6 +165,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         homeView?.release()
+        io.shutdown()   // what is queued still runs; the thread then ends (one was left for every language change)
         runCatching { unregisterReceiver(packageChanged) }
         // Android keeps the callback, and this whole home with it (4.4 MB), until it is told to let go
         runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(netBack) }
@@ -175,6 +176,7 @@ class MainActivity : Activity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         app.haven.tv.home.HomeMemory.trim(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) homeView?.background?.trim()
     }
 
     override fun onPause() {

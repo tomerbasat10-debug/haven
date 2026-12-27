@@ -17,7 +17,16 @@ data class ShabbatTimes(val candles: Long, val havdalah: Long, val parasha: Stri
 
 /** Port of tv-home/web/shabbat.js (Hebcal's Shabbat API) and app.js shabbatSync(); in Israel the hours are Mako's ([Mako]). Data only: the view draws the words. */
 object Shabbat {
+    /** Asked again this often while the hours are not final (Mako did not answer), or have ended. */
     const val EVERY_MS = 60 * 60_000L
+    /** Final hours change once a week: twice a day is enough to follow a correction. */
+    const val FINAL_MS = 12 * 60 * 60_000L
+    /** After a request that failed. */
+    const val RETRY_MS = 5 * 60_000L
+    @Volatile private var failed: Pair<Place, Long>? = null
+
+    /** The network is back: a failure before it no longer holds the next request. */
+    fun retryNow() { failed = null }
     private const val KEY = "shabbat"
     private const val MAX_JSON = 262144
     private const val DAY_MS = 86_400_000L
@@ -30,7 +39,7 @@ object Shabbat {
     /** Tests swap in a direct executor so refreshes finish before load() returns. */
     internal var executor: Executor = io
 
-    internal fun resetForTest() { executor = io; inFlight = false; Mako.resetForTest() }
+    internal fun resetForTest() { executor = io; inFlight = false; failed = null; Mako.resetForTest() }
 
     private fun num(d: Double): String =
         java.math.BigDecimal.valueOf(Math.round(d * 10000) / 10000.0).stripTrailingZeros().toPlainString()
@@ -117,22 +126,27 @@ object Shabbat {
     /** The Shabbat look: candle lighting up to, not including, havdalah (the web's during()). Combine with settings.shabbat && shabbatLook. */
     fun lookOn(now: Long, t: ShabbatTimes): Boolean = now >= t.candles && now < t.havdalah
 
-    internal fun toCache(p: Place, t: ShabbatTimes, at: Long): String =
+    internal fun toCache(p: Place, t: ShabbatTimes, at: Long, final: Boolean = false): String =
         JSONObject().put("lat", p.lat).put("lon", p.lon).put("candles", t.candles).put("havdalah", t.havdalah)
             .put("parasha", t.parasha ?: JSONObject.NULL).put("hebrew", t.hebrew ?: JSONObject.NULL).put("town", t.town ?: JSONObject.NULL)
-            .put("v", SAVED).put("at", at).toString()
+            .put("v", SAVED).put("at", at).put("final", final).toString()
 
     /** Times saved before Mako's hours (no "v") are not shown again. */
     private const val SAVED = 2
 
     /** The saved times for [p] only, never a refresh (the native home's first frame). */
-    fun cached(p: Place, cache: HomeCache): ShabbatTimes? = fromCache(p, cache.get(KEY))?.first
+    fun cached(p: Place, cache: HomeCache): ShabbatTimes? = fromCache(p, cache.get(KEY))?.times
 
-    private fun fromCache(p: Place, json: String?): Pair<ShabbatTimes, Long>? = runCatching {
+    private class Saved(val times: ShabbatTimes, val at: Long, val final: Boolean) {
+        /** Hebcal keeps answering with the Shabbat that ended until midnight, so ended hours wait [EVERY_MS] too. */
+        fun fresh(now: Long) = now - at in 0 until if (final && now < times.havdalah) FINAL_MS else EVERY_MS
+    }
+
+    private fun fromCache(p: Place, json: String?): Saved? = runCatching {
         val o = JSONObject(json ?: return null)
         fun s(k: String) = if (o.isNull(k)) null else o.getString(k)
         if (o.optInt("v") != SAVED || o.getDouble("lat") != p.lat || o.getDouble("lon") != p.lon) null
-        else ShabbatTimes(o.getLong("candles"), o.getLong("havdalah"), s("parasha"), s("hebrew"), s("town")) to o.getLong("at")
+        else Saved(ShabbatTimes(o.getLong("candles"), o.getLong("havdalah"), s("parasha"), s("hebrew"), s("town")), o.getLong("at"), o.optBoolean("final"))
     }.getOrNull()
 
     private fun httpGet(u: String): String {
@@ -147,7 +161,7 @@ object Shabbat {
 
     /**
      * Never blocks on the network: returns the cached times at once (null if none for this place) and, when
-     * they are older than 60 minutes, missing, or already past havdalah, refreshes in the background, saves,
+     * they are missing or due ([Saved.fresh]), refreshes in the background, saves,
      * and calls [onFresh] from that thread. A failed or unusable refresh keeps the cache and calls nothing.
      */
     fun load(
@@ -157,16 +171,20 @@ object Shabbat {
         now: () -> Long = System::currentTimeMillis,
     ): ShabbatTimes? {
         val hit = fromCache(p, cache.get(KEY))
-        val cached = hit?.first
-        if (hit != null && now() - hit.second in 0 until EVERY_MS && now() < hit.first.havdalah) return cached
+        val cached = hit?.times
+        if (hit != null && hit.fresh(now())) return cached
+        failed?.let { (q, at) -> if (q == p && now() - at in 0 until RETRY_MS) return cached }
         val u = url(p)
         if (u.isEmpty()) return cached
         synchronized(this) { if (inFlight) return cached; inFlight = true }
         executor.execute {
             try {
-                val fresh = runCatching { read(fetch(u)) }.getOrNull()?.let { custom(p, it) }?.let { Mako.refine(p, it) ?: it }
+                val hebcal = runCatching { read(fetch(u)) }.getOrNull()?.let { custom(p, it) }
+                val mako = hebcal?.let { Mako.refine(p, it) }
+                val fresh = mako ?: hebcal
+                failed = if (fresh == null) p to now() else null
                 if (fresh != null) {
-                    cache.put(KEY, toCache(p, fresh, now()))
+                    cache.put(KEY, toCache(p, fresh, now(), final = mako != null || Mako.near(p).isEmpty()))
                     runCatching { onFresh?.invoke(fresh) }
                 }
             } finally { inFlight = false }
