@@ -3,17 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-/** The phone's Home settings page (phone/setup.html, shim.js), copied in as assets/www/ontv for PhoneServer.kt.
- *  A Sync, not a Copy: a file taken out of phone/ goes from the generated assets too. */
-val phonePage = rootProject.layout.projectDirectory.dir("phone")
-val copyPhonePage = tasks.register<Sync>("copyPhonePage") {
-    from(phonePage) { include("setup.html", "shim.js") }
-    into(layout.buildDirectory.dir("generated/phonepage/www/ontv"))
-}
-val phonePageAssets = layout.buildDirectory.dir("generated/phonepage")
-// AGP's legacy srcDir does not carry the task with it: every variant's build waits for the copy
-tasks.named("preBuild") { dependsOn(copyPhonePage) }
-
 android {
     testOptions { unitTests.isIncludeAndroidResources = true }
     namespace = "app.haven.tv"
@@ -75,8 +64,6 @@ android {
     // One APK for every TV (haven.apk), native libraries compressed, the same as the on-TV app:
     // nothing native here today, so this changes nothing until one comes (scripts/check-release-apks.py).
     packaging { jniLibs { useLegacyPackaging = true } }
-    // The phone's Home settings page (phone/setup.html, shim.js), served by PhoneServer.kt as assets/www/ontv
-    sourceSets["main"].assets.srcDir(phonePageAssets)
     lint {
         checkReleaseBuilds = false
         abortOnError = false
@@ -84,9 +71,6 @@ android {
 }
 
 dependencies {
-    // The phone's Home settings page with no computer at home (PhoneServer.kt): the same small web server
-    // as the on-TV app (BSD 3-clause)
-    implementation("org.nanohttpd:nanohttpd:2.3.1")
     // The native home's aerial video background (Apache 2.0): ExoPlayer and the parts it needs
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-datasource:1.4.1")

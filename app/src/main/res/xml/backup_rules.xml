@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older. phonepage.xml holds the paired phones (PhoneAuth.kt): never in a backup. -->
-<full-backup-content>
-    <exclude domain="sharedpref" path="phonepage.xml" />
-</full-backup-content>
