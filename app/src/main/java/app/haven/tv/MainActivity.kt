@@ -76,12 +76,16 @@ class MainActivity : Activity() {
         restoreTimeout()   // a press left the screen timeout short: put it back
         // Crashed twice in the last few minutes: stand aside for the TV's own home rather than
         // crash again, so the TV is never stuck going round (CrashGuard.kt). It tries again later.
-        if (CrashGuard.standingAside(this) && CrashGuard.openStockHome(this)) {
-            finish()
-            return
+        // Built again by Android in the same process (a switch to or from Hebrew) is not a start: nothing died.
+        val app = applicationContext   // what waits below must not hold this activity after it is destroyed
+        if (lastNonConfigurationInstance == null) {
+            if (CrashGuard.standingAside(this) && CrashGuard.openStockHome(this)) {
+                finish()
+                return
+            }
+            CrashGuard.started(this)
+            main.postDelayed({ CrashGuard.settled(app) }, CrashGuard.SETTLE_MS)
         }
-        CrashGuard.started(this)
-        main.postDelayed({ CrashGuard.settled(this) }, CrashGuard.SETTLE_MS)
         // The home keeps its places in every language; only the settings card turns for Hebrew and Arabic (SettingsPanel)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
         root = FrameLayout(this).apply { setBackgroundColor(GROUND) }
@@ -112,17 +116,18 @@ class MainActivity : Activity() {
         listenForChanges(android.content.IntentFilter(Intent.ACTION_LOCALE_CHANGED))
         watchNext.askPermission()
         FireWatch.ensure(this)   // only once a computer has granted secure settings
-        main.postDelayed({ FireWatch.rebindIfUnbound(applicationContext) }, 10_000L)   // listed but not bound after a force-stop
-        // At power-on the network is often not up yet: the weather and Shabbat times are asked for the moment it is.
-        val netBack = object : android.net.ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: android.net.Network) {
-                main.post { homeView?.networkBack() }
-            }
-        }
+        main.postDelayed({ FireWatch.rebindIfUnbound(app) }, 10_000L)   // listed but not bound after a force-stop
         val cm = getSystemService(android.net.ConnectivityManager::class.java)
         if (Build.VERSION.SDK_INT >= 24) cm?.registerDefaultNetworkCallback(netBack)
         else cm?.registerNetworkCallback(   // Android 6: no "default network" call, ask for any network with internet
             android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), netBack)
+    }
+
+    /** At power-on the network is often not up yet: the weather and Shabbat times are asked for the moment it is. */
+    private val netBack = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) {
+            main.post { homeView?.networkBack() }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -154,9 +159,15 @@ class MainActivity : Activity() {
         Updater.resumed(this)   // the daily look for a new release (Home settings, Updates)
     }
 
+    /** Only says to the next one that it is this home built again, see onCreate. Never this activity itself: that would keep it. */
+    @Deprecated("Deprecated in Java")
+    override fun onRetainNonConfigurationInstance(): Any = true
+
     override fun onDestroy() {
         homeView?.release()
         runCatching { unregisterReceiver(packageChanged) }
+        // Android keeps the callback, and this whole home with it (4.4 MB), until it is told to let go
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(netBack) }
         super.onDestroy()
     }
 
